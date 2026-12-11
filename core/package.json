@@ -1,0 +1,11 @@
+{
+  "name": "@platform/core",
+  "version": "1.0.0",
+  "description": "Core Platform module: identity, RBAC, global config, ID management, service registry, event bus, error handling, audit logging, API versioning, and health monitoring.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "private": true
+}

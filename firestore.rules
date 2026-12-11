@@ -1,0 +1,284 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'tattoo.rayan2015@gmail.com'
+      );
+    }
+
+    function isValidRole(role) {
+      return role in ['super_admin', 'admin', 'moderator', 'operator', 'contestant', 'spectator'];
+    }
+
+    function isValidAccountStatus(status) {
+      return status in ['active', 'suspended', 'pending'];
+    }
+
+    // Validation Blueprint: UserPublicProfile
+    function isValidUserPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.role is string && isValidRole(data.role)
+        && data.status is string && isValidAccountStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserPrivateProfile
+    function isValidUserPrivateProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'emailVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'emailVerified', 'lastLoginAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.emailVerified is bool
+        && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AdminGrant
+    function isValidAdminGrant(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: PlatformSettings
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll([
+        'settingId', 'brandName', 'brandSlug', 'environment', 'apiVersion',
+        'maintenanceMode', 'defaultLocale', 'allowedModuleIds', 'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'settingId', 'brandName', 'brandSlug', 'environment', 'apiVersion',
+        'maintenanceMode', 'defaultLocale', 'allowedModuleIds', 'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.settingId)
+      && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 80
+      && data.brandSlug is string && data.brandSlug.size() >= 2 && data.brandSlug.size() <= 64 && data.brandSlug.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+      && data.environment in ['development', 'staging', 'production']
+      && data.apiVersion is string && data.apiVersion.size() >= 1 && data.apiVersion.size() <= 24
+      && data.maintenanceMode is bool
+      && data.defaultLocale in ['fa', 'en']
+      && data.allowedModuleIds is list && data.allowedModuleIds.size() <= 24
+      && (data.allowedModuleIds.size() == 0 || (data.allowedModuleIds[0] is string && data.allowedModuleIds[0].size() <= 64))
+      && isValidId(data.updatedBy)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ServiceRegistration
+    function isValidServiceRegistration(data) {
+      return data.keys().hasAll([
+        'serviceId', 'moduleName', 'version', 'baseUrl', 'healthPath',
+        'status', 'ownerUid', 'capabilities', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'serviceId', 'moduleName', 'version', 'baseUrl', 'healthPath',
+        'status', 'ownerUid', 'capabilities', 'lastCheckedAt', 'lastLatencyMs', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.serviceId)
+      && data.moduleName is string && data.moduleName.size() >= 2 && data.moduleName.size() <= 64
+      && data.version is string && data.version.size() >= 1 && data.version.size() <= 32
+      && data.baseUrl is string && data.baseUrl.size() >= 8 && data.baseUrl.size() <= 256 && data.baseUrl.matches('^https?://.*')
+      && data.healthPath is string && data.healthPath.size() >= 1 && data.healthPath.size() <= 128 && data.healthPath.matches('^/.*')
+      && data.status in ['healthy', 'degraded', 'unreachable', 'registered']
+      && isValidId(data.ownerUid)
+      && data.capabilities is list && data.capabilities.size() <= 16
+      && (data.capabilities.size() == 0 || (data.capabilities[0] is string && data.capabilities[0].size() <= 64))
+      && (!('lastCheckedAt' in data) || (data.lastCheckedAt is string && data.lastCheckedAt.size() <= 64))
+      && (!('lastLatencyMs' in data) || (data.lastLatencyMs is number && data.lastLatencyMs >= 0 && data.lastLatencyMs <= 600000))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: AuditEvent
+    function isValidAuditEvent(data) {
+      return data.keys().hasAll([
+        'eventId', 'correlationId', 'actorUid', 'actorRole', 'module',
+        'action', 'severity', 'resourceType', 'resourceId', 'outcome', 'summary', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'eventId', 'correlationId', 'actorUid', 'actorRole', 'module',
+        'action', 'severity', 'resourceType', 'resourceId', 'outcome', 'summary', 'createdAt'
+      ])
+      && isValidId(data.eventId)
+      && isValidId(data.correlationId)
+      && isValidId(data.actorUid)
+      && isValidRole(data.actorRole)
+      && data.module is string && data.module.size() >= 2 && data.module.size() <= 48
+      && data.action is string && data.action.size() >= 2 && data.action.size() <= 64
+      && data.severity in ['info', 'warn', 'error', 'critical']
+      && data.resourceType is string && data.resourceType.size() >= 2 && data.resourceType.size() <= 48
+      && data.resourceId is string && data.resourceId.size() >= 1 && data.resourceId.size() <= 128
+      && data.outcome in ['success', 'failure', 'denied']
+      && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 280
+      && data.createdAt is timestamp;
+    }
+
+    // 1. Public Operational Profiles (No PII)
+    match /users_public/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isValidUserPublicProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().role == 'spectator' && incoming().status == 'active') ||
+          isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isValidUserPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 2. Private Isolated PII Profiles
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().email == request.auth.token.email) ||
+          isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isValidUserPrivateProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && incoming().email == request.auth.token.email && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'lastLoginAt', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'emailVerified', 'lastLoginAt', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // 3. Admin Registry
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidAdminGrant(incoming())
+        && incoming().uid == userId
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // 4. Global Platform Settings (Replaceable Brand & Environment Controls)
+    match /platform_settings/{settingId} {
+      allow get: if isValidId(settingId) && isVerifiedUser();
+      allow list: if isAdmin();
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidPlatformSettings(incoming())
+        && incoming().settingId == settingId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isAdmin()
+        && isValidPlatformSettings(incoming())
+        && incoming().settingId == existing().settingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'brandName', 'brandSlug', 'environment', 'apiVersion',
+          'maintenanceMode', 'defaultLocale', 'allowedModuleIds', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 5. Service Registry
+    match /service_registrations/{serviceId} {
+      allow get: if isValidId(serviceId) && (isAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(serviceId)
+        && isAdmin()
+        && isValidServiceRegistration(incoming())
+        && incoming().serviceId == serviceId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(serviceId)
+        && isAdmin()
+        && isValidServiceRegistration(incoming())
+        && incoming().serviceId == existing().serviceId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'moduleName', 'version', 'baseUrl', 'healthPath',
+          'status', 'capabilities', 'lastCheckedAt', 'lastLatencyMs', 'updatedAt'
+        ]);
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    // 6. Immutable System Audit Events
+    match /audit_events/{eventId} {
+      allow get: if isValidId(eventId) && (isAdmin() || (isVerifiedUser() && resource.data.actorUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.actorUid == request.auth.uid);
+      allow create: if isValidId(eventId)
+        && isVerifiedUser()
+        && isValidAuditEvent(incoming())
+        && incoming().eventId == eventId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

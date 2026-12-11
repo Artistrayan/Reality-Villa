@@ -1,0 +1,6 @@
+{
+  "name": "Reality Villa Core Platform",
+  "description": "Modular Core Platform providing identity, RBAC, global configuration, service registry, event contracts, audit logging, and health monitoring.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
