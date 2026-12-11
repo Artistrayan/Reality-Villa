@@ -73,6 +73,42 @@ export function coreErrorMiddleware(
     return;
   }
 
+  // Handle Express JSON body-parser malformed JSON and oversized payload errors cleanly
+  if (
+    err instanceof SyntaxError &&
+    typeof (err as { status?: number }).status === 'number' &&
+    (err as { status?: number }).status === 400
+  ) {
+    res
+      .status(400)
+      .json(
+        buildErrorEnvelope(
+          StandardErrorCode.BAD_REQUEST,
+          'Malformed JSON request body.',
+          correlationId,
+        ),
+      );
+    return;
+  }
+
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    ((err as { type?: string }).type === 'entity.too.large' ||
+      (err as { status?: number }).status === 413)
+  ) {
+    res
+      .status(413)
+      .json(
+        buildErrorEnvelope(
+          StandardErrorCode.BAD_REQUEST,
+          'Request payload exceeds allowed size limit.',
+          correlationId,
+        ),
+      );
+    return;
+  }
+
   console.error(
     JSON.stringify({
       level: 'error',

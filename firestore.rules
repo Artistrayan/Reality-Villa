@@ -31,11 +31,29 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'tattoo.rayan2015@gmail.com';
+    }
+
     function isAdmin() {
       return isVerifiedUser() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'tattoo.rayan2015@gmail.com'
+        isBootstrapAdmin()
       );
+    }
+
+    function callerPublicRole() {
+      return exists(/databases/$(database)/documents/users_public/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users_public/$(request.auth.uid)).data.role
+        : 'spectator';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapAdmin() || (isAdmin() && callerPublicRole() == 'super_admin');
+    }
+
+    function isPrivilegedRole(role) {
+      return role in ['admin', 'super_admin'];
     }
 
     function isValidRole(role) {
@@ -164,7 +182,8 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isOwner(userId) && incoming().role == 'spectator' && incoming().status == 'active') ||
-          isAdmin()
+          isSuperAdmin() ||
+          (isAdmin() && !isPrivilegedRole(incoming().role))
         );
       allow update: if isValidId(userId)
         && isValidUserPublicProfile(incoming())
@@ -173,7 +192,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
-          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt']))
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt']) &&
+            (isSuperAdmin() || (!isPrivilegedRole(existing().role) && !isPrivilegedRole(incoming().role)))
+          )
         );
       allow delete: if false;
     }
@@ -203,18 +226,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Admin Registry
+    // 3. Admin Registry (Managed strictly by super_admin)
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId)
-        && isAdmin()
+        && isSuperAdmin()
         && isValidAdminGrant(incoming())
         && incoming().uid == userId
         && incoming().grantedBy == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
     }
 
     // 4. Global Platform Settings (Replaceable Brand & Environment Controls)
@@ -276,7 +299,12 @@ service cloud.firestore {
         && isValidAuditEvent(incoming())
         && incoming().eventId == eventId
         && incoming().actorUid == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          isBootstrapAdmin() ||
+          (exists(/databases/$(database)/documents/users_public/$(request.auth.uid)) &&
+            incoming().actorRole == get(/databases/$(database)/documents/users_public/$(request.auth.uid)).data.role)
+        );
       allow update: if false;
       allow delete: if false;
     }

@@ -8,7 +8,7 @@ import {
   UserPublicProfileSchema,
 } from '../shared/types/core.ts';
 
-describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () => {
+describe('Phase 0 & Stage 1 Security Spec + Firestore Rules Hardening Verification', () => {
   const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
 
   it('enforces default-deny catch-all and verified email checks in firestore.rules', () => {
@@ -18,7 +18,30 @@ describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () =>
     expect(rulesText).toContain('request.auth.token.email_verified == true');
   });
 
-  it('locks audit_events against updates/deletes and validates all 6 blueprint collections', () => {
+  it('locks admin grants & super_admin promotions to isSuperAdmin() directly in firestore.rules', () => {
+    expect(rulesText).toContain('function isSuperAdmin()');
+    expect(rulesText).toContain('function isPrivilegedRole(role)');
+    expect(rulesText).toMatch(
+      /match \/users_public\/\{userId\}[\s\S]*!isPrivilegedRole\(existing\(\)\.role\)\s*&&\s*!isPrivilegedRole\(incoming\(\)\.role\)/,
+    );
+    expect(rulesText).toMatch(/match \/admins\/\{userId\}[\s\S]*allow create:[\s\S]*isSuperAdmin\(\)/);
+    expect(rulesText).toMatch(/match \/admins\/\{userId\}[\s\S]*allow update: if false;/);
+    expect(rulesText).toMatch(/match \/admins\/\{userId\}[\s\S]*allow delete:[\s\S]*isSuperAdmin\(\)/);
+  });
+
+  it('isolates users_private PII and prevents direct client read/write on admin/audit records', () => {
+    expect(rulesText).toMatch(
+      /match \/users_private\/\{userId\}[\s\S]*allow get: if isValidId\(userId\) && \(isOwner\(userId\) \|\| isAdmin\(\)\);/,
+    );
+    expect(rulesText).toMatch(
+      /match \/platform_settings\/\{settingId\}[\s\S]*allow list: if isAdmin\(\);[\s\S]*allow delete: if false;/,
+    );
+    expect(rulesText).toMatch(
+      /match \/audit_events\/\{eventId\}[\s\S]*incoming\(\)\.actorRole == get\([\s\S]*users_public[\s\S]*\)\.data\.role[\s\S]*allow update: if false;[\s\S]*allow delete: if false;/,
+    );
+  });
+
+  it('validates all 6 blueprint collections exist in firestore.rules', () => {
     const collections = [
       'users_public',
       'users_private',
@@ -30,11 +53,9 @@ describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () =>
     for (const col of collections) {
       expect(rulesText).toContain(`match /${col}/`);
     }
-    expect(rulesText).toMatch(/match \/audit_events\/\{eventId\}[\s\S]*allow update: if false;[\s\S]*allow delete: if false;/);
   });
 
-  it('rejects malformed or oversized inputs in shared contract schemas (Dirty Dozen parity)', () => {
-    // Oversized ID & invalid role
+  it('rejects malformed or oversized inputs in shared contract schemas', () => {
     expect(
       UserPublicProfileSchema.safeParse({
         uid: 'x'.repeat(129),
@@ -44,7 +65,6 @@ describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () =>
       }).success,
     ).toBe(false);
 
-    // Invalid slug in platform settings
     expect(
       PlatformSettingsUpdateInputSchema.safeParse({
         brandName: 'Valid Brand',
@@ -55,7 +75,6 @@ describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () =>
       }).success,
     ).toBe(false);
 
-    // Unbounded array (>24) in platform settings
     expect(
       PlatformSettingsUpdateInputSchema.safeParse({
         brandName: 'Valid Brand',
@@ -66,7 +85,6 @@ describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () =>
       }).success,
     ).toBe(false);
 
-    // Invalid service healthPath
     expect(
       ServiceRegistrationInputSchema.safeParse({
         serviceId: 'svc_test_1',
@@ -78,7 +96,6 @@ describe('Phase 0 Security Spec & Firestore Rules Hardening Verification', () =>
       }).success,
     ).toBe(false);
 
-    // Oversized audit summary
     expect(
       AuditEventInputSchema.safeParse({
         module: 'core',

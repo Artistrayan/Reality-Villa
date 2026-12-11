@@ -1,45 +1,97 @@
 import { describe, expect, it } from 'vitest';
 import { PlatformEventBus } from '../../../core/src/events/event-bus.ts';
 
-describe('PlatformEventBus', () => {
-  it('delivers typed events, supports unsubscribe, and isolates handler failures', async () => {
+describe('PlatformEventBus (Envelopes, Idempotency, Retry & Dead Letters)', () => {
+  it('explicitly declares in-memory-non-durable mode and delivers ordered sequence envelopes', async () => {
     const bus = new PlatformEventBus();
-    const received: string[] = [];
+    expect(bus.mode).toBe('in-memory-non-durable');
 
-    const unsub1 = bus.subscribe('core.config.updated', (payload, correlationId) => {
-      received.push(`${payload.brandName}:${correlationId}`);
-    });
-    bus.subscribe('core.config.updated', () => {
-      throw new Error('Non-fatal listener failure');
+    const sequences: number[] = [];
+    const unsub = bus.subscribe('core.config.updated', (_payload, _corr, envelope) => {
+      if (envelope) sequences.push(envelope.sequence);
     });
 
     await bus.publish(
       'core.config.updated',
       {
-        brandName: 'Custom Brand',
-        brandSlug: 'custom-brand',
+        brandName: 'Brand A',
+        brandSlug: 'brand-a',
         maintenanceMode: false,
-        updatedBy: 'uid_admin',
+        updatedBy: 'uid_1',
         at: new Date().toISOString(),
       },
-      'corr_test_1',
+      'corr_1',
     );
-
-    expect(received).toEqual(['Custom Brand:corr_test_1']);
-    expect(bus.getRecentDispatches().length).toBe(1);
-
-    unsub1();
     await bus.publish(
       'core.config.updated',
       {
-        brandName: 'Custom Brand 2',
-        brandSlug: 'custom-brand-2',
-        maintenanceMode: true,
-        updatedBy: 'uid_admin',
+        brandName: 'Brand B',
+        brandSlug: 'brand-b',
+        maintenanceMode: false,
+        updatedBy: 'uid_1',
         at: new Date().toISOString(),
       },
-      'corr_test_2',
+      'corr_2',
     );
-    expect(received).toEqual(['Custom Brand:corr_test_1']);
+
+    expect(sequences).toEqual([1, 2]);
+    unsub();
+  });
+
+  it('deduplicates duplicate idempotencyKey deliveries', async () => {
+    const bus = new PlatformEventBus();
+    let count = 0;
+    bus.subscribe('core.service.registered', () => {
+      count += 1;
+    });
+
+    const payload = {
+      serviceId: 'svc_1',
+      moduleName: 'villa-world',
+      version: '1.0.0',
+      at: new Date().toISOString(),
+    };
+
+    await bus.publish('core.service.registered', payload, 'corr_a', {
+      idempotencyKey: 'idem_svc_1',
+    });
+    await bus.publish('core.service.registered', payload, 'corr_a', {
+      idempotencyKey: 'idem_svc_1',
+    });
+
+    expect(count).toBe(1);
+    expect(bus.getRecentDispatches()[0]?.deduplicated).toBe(true);
+  });
+
+  it('retries transient failures and captures persistent failures in dead letters', async () => {
+    const bus = new PlatformEventBus();
+    let attempts = 0;
+
+    bus.subscribe('core.service.health_checked', () => {
+      attempts += 1;
+      if (attempts < 2) {
+        throw new Error('Transient handler error');
+      }
+    });
+
+    bus.subscribe('core.service.health_checked', () => {
+      throw new Error('Permanent handler failure');
+    });
+
+    await bus.publish(
+      'core.service.health_checked',
+      {
+        serviceId: 'svc_1',
+        status: 'healthy',
+        latencyMs: 12,
+        at: new Date().toISOString(),
+      },
+      'corr_retry',
+      { maxRetries: 1 },
+    );
+
+    expect(attempts).toBe(2);
+    expect(bus.getDeadLetters().length).toBe(1);
+    expect(bus.getDeadLetters()[0]?.error).toContain('Permanent handler failure');
   });
 });

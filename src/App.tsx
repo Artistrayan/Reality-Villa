@@ -4,10 +4,13 @@ import {
   Activity,
   FileCode2,
   KeyRound,
+  LayoutGrid,
+  Moon,
   RefreshCw,
   Server,
   Settings,
   ShieldCheck,
+  Sun,
   Users,
 } from 'lucide-react';
 import type { PublicBrandConfig } from '../core/src/config/platform-config.ts';
@@ -22,15 +25,17 @@ import {
   type ServiceRegistration,
   type UserPublicProfile,
 } from '../shared/types/core.ts';
+import { ProductShowcase } from './components/ds/ProductShowcase.tsx';
 import { coreApiClient, type IdentityMePayload } from './lib/core-api-client.ts';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
 
-type ConsoleSection = 'overview' | 'config' | 'identity' | 'services' | 'audit';
+type ConsoleSection = 'showcase' | 'overview' | 'config' | 'identity' | 'services' | 'audit';
 
 export default function App() {
+  const [darkMode, setDarkMode] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [activeSection, setActiveSection] = useState<ConsoleSection>('overview');
+  const [activeSection, setActiveSection] = useState<ConsoleSection>('showcase');
 
   const [publicConfig, setPublicConfig] = useState<PublicBrandConfig | null>(null);
   const [healthReport, setHealthReport] = useState<HealthProbeReport | null>(null);
@@ -43,6 +48,7 @@ export default function App() {
   const [services, setServices] = useState<ServiceRegistration[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [busDispatches, setBusDispatches] = useState<DispatchedEventRecord[]>([]);
+  const [eventBusMode, setEventBusMode] = useState<string>('in-memory-non-durable');
 
   const [loadingPublic, setLoadingPublic] = useState(true);
   const [loadingAuthData, setLoadingAuthData] = useState(false);
@@ -50,7 +56,6 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
-  // Editable form states
   const [displayNameInput, setDisplayNameInput] = useState('');
   const [brandNameInput, setBrandNameInput] = useState('');
   const [brandSlugInput, setBrandSlugInput] = useState('');
@@ -64,6 +69,27 @@ export default function App() {
   const [svcUrlInput, setSvcUrlInput] = useState('');
   const [svcHealthPathInput, setSvcHealthPathInput] = useState('/health');
   const [svcCapsInput, setSvcCapsInput] = useState('health,contracts');
+
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
+  }, [darkMode]);
 
   const loadPublicBootstrap = useCallback(async () => {
     setLoadingPublic(true);
@@ -117,6 +143,7 @@ export default function App() {
 
       setRbacMatrix(matrix);
       setAuditEvents(auditRes.events);
+      setEventBusMode(auditRes.eventBusMode);
       setBusDispatches(auditRes.recentBusDispatches);
 
       if (hasPermission(PermissionScope.IDENTITY_ADMIN_READ)) {
@@ -323,6 +350,7 @@ export default function App() {
   };
 
   const brandDisplay = publicConfig?.brandName || 'Reality Villa';
+  const brandSlug = publicConfig?.brandSlug || 'reality-villa';
   const canWriteConfig = Boolean(
     identityData?.permissions.includes(PermissionScope.PLATFORM_CONFIG_WRITE),
   );
@@ -337,28 +365,28 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
       {/* Three-Zone Top Bar Contract */}
-      <header className="bg-white border-b border-slate-200 px-6 py-3.5 flex items-center justify-between gap-8 sticky top-0 z-20">
+      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-3.5 flex items-center justify-between gap-8 sticky top-0 z-20">
         <a
-          href="#overview"
+          href="#showcase"
           onClick={(e) => {
             e.preventDefault();
-            setActiveSection('overview');
+            setActiveSection('showcase');
           }}
-          className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+          className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
         >
           {brandDisplay}
         </a>
 
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
+        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
           {(
             [
-              ['overview', 'Overview'],
-              ['config', 'Config'],
+              ['showcase', 'Product & Design'],
+              ['overview', 'Core Health'],
+              ['config', 'Brand Config'],
               ['identity', 'Identity'],
               ['services', 'Services'],
-              ['audit', 'Audit'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -367,8 +395,8 @@ export default function App() {
               onClick={() => setActiveSection(id)}
               className={`whitespace-nowrap shrink-0 transition-colors py-1 border-b-2 ${
                 activeSection === id
-                  ? 'text-slate-900 border-slate-900'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'text-slate-900 dark:text-white border-slate-900 dark:border-white'
+                  : 'border-transparent hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {label}
@@ -382,7 +410,7 @@ export default function App() {
               type="button"
               onClick={handleSignOut}
               disabled={actionBusy}
-              className="px-4 py-2 text-xs font-medium text-slate-900 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+              className="px-4 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
             >
               Sign out
             </button>
@@ -391,7 +419,7 @@ export default function App() {
               type="button"
               onClick={handleSignIn}
               disabled={actionBusy || !authReady}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
             >
               Sign in with Google
             </button>
@@ -401,10 +429,13 @@ export default function App() {
 
       <div className="flex-1 flex flex-col md:flex-row max-w-[1440px] w-full mx-auto">
         {/* Sidebar Navigation */}
-        <aside className="w-full md:w-64 bg-white border-b md:border-b-0 md:border-r border-slate-200 p-4 flex flex-col gap-1 shrink-0">
-          <div className="px-3 py-2 text-xs font-medium text-slate-500">Core Platform v1</div>
+        <aside className="w-full md:w-64 bg-white dark:bg-slate-900 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-1 shrink-0">
+          <div className="px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+            Workspace Navigation
+          </div>
           {(
             [
+              { id: 'showcase', label: 'Product & Design System', icon: LayoutGrid },
               { id: 'overview', label: 'Overview & Health', icon: Activity },
               { id: 'config', label: 'Brand & Global Config', icon: Settings },
               { id: 'identity', label: 'Identity & RBAC', icon: Users },
@@ -418,8 +449,8 @@ export default function App() {
               onClick={() => setActiveSection(id)}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-left ${
                 activeSection === id
-                  ? 'bg-slate-900 text-white'
-                  : 'text-slate-700 hover:bg-slate-100'
+                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -427,34 +458,55 @@ export default function App() {
             </button>
           ))}
 
-          <div className="mt-auto pt-6 border-t border-slate-200 px-3 space-y-1.5 text-xs text-slate-500">
-            <div>
-              Environment:{' '}
-              <span className="font-mono text-slate-800">
-                {publicConfig?.environment ?? 'development'}
-              </span>
-            </div>
-            <div>
-              API Version:{' '}
-              <span className="font-mono text-slate-800">
-                {publicConfig?.apiVersion ?? '1.0.0'}
-              </span>
-            </div>
-            <div>
-              Slug:{' '}
-              <span className="font-mono text-slate-800">
-                {publicConfig?.brandSlug ?? 'reality-villa'}
-              </span>
+          <div className="mt-auto pt-6 border-t border-slate-200 dark:border-slate-800 px-3 space-y-3">
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            >
+              <span>{darkMode ? 'Dark Theme Active' : 'Light Theme Active'}</span>
+              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+
+            <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+              <div>
+                Environment:{' '}
+                <span className="font-mono text-slate-800 dark:text-slate-200">
+                  {publicConfig?.environment ?? 'development'}
+                </span>
+              </div>
+              <div>
+                API Version:{' '}
+                <span className="font-mono text-slate-800 dark:text-slate-200">
+                  {publicConfig?.apiVersion ?? '1.0.0'}
+                </span>
+              </div>
+              <div>
+                Slug:{' '}
+                <span className="font-mono text-slate-800 dark:text-slate-200">{brandSlug}</span>
+              </div>
             </div>
           </div>
         </aside>
 
         {/* Main Workspace */}
         <main className="flex-1 p-6 md:p-8 space-y-6 min-w-0">
+          {isOffline && (
+            <div
+              role="alert"
+              className="bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
+            >
+              <span>
+                Offline mode detected: network connection unavailable. Write operations are disabled
+                until connectivity returns.
+              </span>
+            </div>
+          )}
+
           {errorMessage && (
             <div
               role="alert"
-              className="bg-red-50 border border-red-200 text-red-900 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
+              className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-900 dark:text-red-200 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
             >
               <span>{errorMessage}</span>
               <button
@@ -470,7 +522,7 @@ export default function App() {
           {feedbackMessage && (
             <div
               role="status"
-              className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
+              className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
             >
               <span>{feedbackMessage}</span>
               <button
@@ -483,40 +535,14 @@ export default function App() {
             </div>
           )}
 
-          {/* Unauthenticated Gate */}
-          {!firebaseUser && (
-            <section className="bg-white border border-slate-200 rounded-xl p-6 md:p-8 space-y-6">
-              <div className="max-w-2xl space-y-2">
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900 text-balance">
-                  {brandDisplay} Core Platform Console
-                </h1>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  Stage 1 authoritative platform foundation providing verified Firebase identity,
-                  role-based access control, replaceable brand configuration, SSRF-hardened service
-                  registry, immutable audit logging, and versioned module contracts.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={handleSignIn}
-                  disabled={actionBusy || !authReady}
-                  className="px-5 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
-                >
-                  Sign in with Google to Manage Core
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void loadPublicBootstrap()}
-                  disabled={loadingPublic}
-                  className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors inline-flex items-center gap-2"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>Refresh Health</span>
-                </button>
-              </div>
-            </section>
+          {activeSection === 'showcase' && (
+            <ProductShowcase
+              brandName={brandDisplay}
+              brandSlug={brandSlug}
+              isSignedIn={Boolean(firebaseUser)}
+              onSignIn={() => void handleSignIn()}
+              onOpenCoreConsole={() => setActiveSection('overview')}
+            />
           )}
 
           {/* Section: Overview & Health */}
@@ -524,10 +550,10 @@ export default function App() {
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-xl font-semibold text-slate-900">
-                    Platform Readiness & Identity Status
+                  <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-50">
+                    Platform Readiness &amp; Identity Status
                   </h2>
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-slate-600 dark:text-slate-400">
                     Live backend runtime probes and verified session attributes.
                   </p>
                 </div>
@@ -538,7 +564,7 @@ export default function App() {
                     if (firebaseUser) void loadAuthenticatedWorkspace();
                   }}
                   disabled={loadingPublic || loadingAuthData}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 transition-colors inline-flex items-center gap-2"
+                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-2"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Run Health Check</span>
@@ -547,55 +573,63 @@ export default function App() {
 
               {/* KPI Strip */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500">System Health</div>
-                  <div className="text-lg font-semibold text-slate-900 capitalize">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">System Health</div>
+                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 capitalize">
                     {healthReport ? healthReport.status : 'Checking...'}
                   </div>
-                  <div className="text-xs font-mono text-slate-500">
+                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
                     Uptime {healthReport?.uptimeSeconds ?? 0}s
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500">Configurable Brand</div>
-                  <div className="text-lg font-semibold text-slate-900 truncate">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Configurable Brand
+                  </div>
+                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 truncate">
                     {brandDisplay}
                   </div>
-                  <div className="text-xs font-mono text-slate-500">
-                    {publicConfig?.brandSlug ?? 'reality-villa'}
+                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                    {brandSlug}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500">Active Role</div>
-                  <div className="text-lg font-semibold text-slate-900 font-mono">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">Active Role</div>
+                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 font-mono">
                     {identityData?.actor.role ?? 'Unauthenticated'}
                   </div>
-                  <div className="text-xs text-slate-500">
-                    {identityData ? `${identityData.permissions.length} permissions` : 'Sign in required'}
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {identityData
+                      ? `${identityData.permissions.length} permissions`
+                      : 'Sign in required'}
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500">Registered Services</div>
-                  <div className="text-lg font-semibold text-slate-900 font-mono">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Registered Services
+                  </div>
+                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 font-mono">
                     {firebaseUser ? services.length : '—'}
                   </div>
-                  <div className="text-xs font-mono text-slate-500">
+                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
                     {openApiPaths.length} v1 endpoints
                   </div>
                 </div>
               </div>
 
               {/* Dependency Health Checks Table */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900">Dependency Readiness Probes</h3>
-                  <span className="text-xs font-mono text-slate-500">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
+                    Dependency Readiness Probes
+                  </h3>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
                     {healthReport?.timestamp ?? ''}
                   </span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm text-left">
-                    <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                       <tr>
                         <th className="px-5 py-3 font-medium">Check ID</th>
                         <th className="px-5 py-3 font-medium">Status</th>
@@ -603,23 +637,29 @@ export default function App() {
                         <th className="px-5 py-3 font-medium">Diagnostic</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                       {(healthReport?.checks ?? []).map((chk) => (
-                        <tr key={chk.id} className="hover:bg-slate-50">
-                          <td className="px-5 py-3 font-mono text-xs text-slate-900">{chk.id}</td>
+                        <tr key={chk.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="px-5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100">
+                            {chk.id}
+                          </td>
                           <td className="px-5 py-3">
                             <span
                               className={`text-xs font-medium ${
-                                chk.status === 'pass' ? 'text-emerald-700' : 'text-red-700'
+                                chk.status === 'pass'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-red-700 dark:text-red-400'
                               }`}
                             >
                               {chk.status === 'pass' ? 'Pass — Nominal' : 'Fail — Degraded'}
                             </span>
                           </td>
-                          <td className="px-5 py-3 font-mono text-xs text-slate-700 text-right">
+                          <td className="px-5 py-3 font-mono text-xs text-slate-700 dark:text-slate-300 text-right">
                             {chk.latencyMs}ms
                           </td>
-                          <td className="px-5 py-3 text-xs text-slate-600">{chk.message}</td>
+                          <td className="px-5 py-3 text-xs text-slate-600 dark:text-slate-400">
+                            {chk.message}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -627,22 +667,22 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Authenticated Self Profile Editor */}
               {identityData && (
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-base font-semibold text-slate-900">
-                        Verified Operator Profile
-                      </h3>
-                      <p className="text-xs text-slate-500 font-mono">
-                        UID: {identityData.actor.uid} · Email: {identityData.actor.email}
-                      </p>
-                    </div>
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                      Verified Operator Profile
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
+                      UID: {identityData.actor.uid} · Email: {identityData.actor.email}
+                    </p>
                   </div>
                   <form onSubmit={handleSaveDisplayName} className="flex flex-wrap items-end gap-4">
                     <div className="flex-1 min-w-[240px] space-y-1.5">
-                      <label htmlFor="displayName" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="displayName"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Display Name
                       </label>
                       <input
@@ -652,13 +692,13 @@ export default function App() {
                         onChange={(e) => setDisplayNameInput(e.target.value)}
                         maxLength={80}
                         required
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-400"
                       />
                     </div>
                     <button
                       type="submit"
                       disabled={actionBusy}
-                      className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
+                      className="px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
                     >
                       Save Display Name
                     </button>
@@ -670,26 +710,30 @@ export default function App() {
 
           {/* Section: Brand & Global Config */}
           {activeSection === 'config' && (
-            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
               <div>
-                <h2 className="text-xl font-semibold text-slate-900">
+                <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-50">
                   Global Platform Configuration
                 </h2>
-                <p className="text-sm text-slate-600">
-                  Replace the temporary project name across Core APIs and clients without source
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Replace the temporary project name across Core APIs and Product UI without source
                   code refactoring.
                 </p>
               </div>
 
               {!firebaseUser ? (
-                <p className="text-sm text-slate-600">
-                  Sign in with an administrator account to inspect and modify persisted global settings.
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Sign in with an administrator account to inspect and modify persisted global
+                  settings.
                 </p>
               ) : (
                 <form onSubmit={handleSavePlatformSettings} className="space-y-5 max-w-2xl">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label htmlFor="brandName" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="brandName"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Platform Brand Name
                       </label>
                       <input
@@ -701,11 +745,14 @@ export default function App() {
                         maxLength={80}
                         disabled={!canWriteConfig || actionBusy}
                         required
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:bg-slate-100"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="brandSlug" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="brandSlug"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Brand Slug (URL-safe)
                       </label>
                       <input
@@ -718,14 +765,17 @@ export default function App() {
                         pattern="^[a-z0-9]+(-[a-z0-9]+)*$"
                         disabled={!canWriteConfig || actionBusy}
                         required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:bg-slate-100"
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label htmlFor="defaultLocale" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="defaultLocale"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Default Locale
                       </label>
                       <select
@@ -733,14 +783,17 @@ export default function App() {
                         value={localeInput}
                         onChange={(e) => setLocaleInput(e.target.value as 'fa' | 'en')}
                         disabled={!canWriteConfig || actionBusy}
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:bg-slate-100"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
                       >
                         <option value="fa">Persian (fa)</option>
                         <option value="en">English (en)</option>
                       </select>
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="allowedModules" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="allowedModules"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Enabled Module IDs (comma-separated)
                       </label>
                       <input
@@ -749,12 +802,12 @@ export default function App() {
                         value={allowedModulesInput}
                         onChange={(e) => setAllowedModulesInput(e.target.value)}
                         disabled={!canWriteConfig || actionBusy}
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:bg-slate-100"
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
                       />
                     </div>
                   </div>
 
-                  <label className="flex items-center gap-3 text-sm text-slate-700">
+                  <label className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
                     <input
                       type="checkbox"
                       checked={maintenanceInput}
@@ -766,7 +819,7 @@ export default function App() {
                   </label>
 
                   {settings && (
-                    <div className="text-xs font-mono text-slate-500">
+                    <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
                       Last updated by {settings.updatedBy} · {settings.updatedAt || 'Initial'}
                     </div>
                   )}
@@ -775,12 +828,12 @@ export default function App() {
                     <button
                       type="submit"
                       disabled={actionBusy}
-                      className="px-5 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
+                      className="px-5 py-2.5 text-sm font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
                     >
                       Save Global Configuration
                     </button>
                   ) : (
-                    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    <div className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2">
                       Read-only view: role &quot;{identityData?.actor.role}&quot; lacks{' '}
                       <span className="font-mono">platform:config:write</span>.
                     </div>
@@ -793,28 +846,29 @@ export default function App() {
           {/* Section: Identity & RBAC */}
           {activeSection === 'identity' && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900">
-                      Registered Identity Directory
-                    </h2>
-                    <p className="text-xs text-slate-500">
-                      Non-PII operational records (`users_public`). Email PII remains isolated in `users_private`.
-                    </p>
-                  </div>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                    Registered Identity Directory
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Non-PII operational records (`users_public`). Email PII remains isolated in
+                    `users_private`.
+                  </p>
                 </div>
 
                 {!firebaseUser ? (
-                  <div className="p-6 text-sm text-slate-600">Sign in to inspect identity records.</div>
+                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
+                    Sign in to inspect identity records.
+                  </div>
                 ) : usersList.length === 0 ? (
-                  <div className="p-6 text-sm text-slate-600">
+                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
                     No directory records visible for your current permission level.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                           <th className="px-5 py-3 font-medium">UID</th>
                           <th className="px-5 py-3 font-medium">Display Name</th>
@@ -823,13 +877,21 @@ export default function App() {
                           <th className="px-5 py-3 font-medium text-right">Action</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {usersList.map((u) => (
-                          <tr key={u.uid} className="hover:bg-slate-50">
-                            <td className="px-5 py-3 font-mono text-xs text-slate-600">{u.uid}</td>
-                            <td className="px-5 py-3 font-medium text-slate-900">{u.displayName}</td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-800">{u.role}</td>
-                            <td className="px-5 py-3 text-xs text-slate-700">{u.status}</td>
+                          <tr key={u.uid} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-400">
+                              {u.uid}
+                            </td>
+                            <td className="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">
+                              {u.displayName}
+                            </td>
+                            <td className="px-5 py-3 font-mono text-xs text-slate-800 dark:text-slate-200">
+                              {u.role}
+                            </td>
+                            <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
+                              {u.status}
+                            </td>
                             <td className="px-5 py-3 text-right">
                               {canAssignRoles && u.uid !== identityData?.actor.uid ? (
                                 <select
@@ -843,7 +905,7 @@ export default function App() {
                                       u.status,
                                     )
                                   }
-                                  className="px-2.5 py-1 text-xs font-mono bg-white border border-slate-300 rounded-md"
+                                  className="px-2.5 py-1 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md"
                                 >
                                   {Object.values(UserRole).map((roleVal) => (
                                     <option key={roleVal} value={roleVal}>
@@ -866,18 +928,23 @@ export default function App() {
               </div>
 
               {rbacMatrix && (
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-slate-700" />
-                    <h3 className="text-base font-semibold text-slate-900">
+                    <ShieldCheck className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
                       Authoritative RBAC Permission Matrix
                     </h3>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {Object.entries(rbacMatrix).map(([role, scopes]) => (
-                      <div key={role} className="border border-slate-200 rounded-lg p-4 space-y-2">
-                        <div className="text-sm font-semibold font-mono text-slate-900">{role}</div>
-                        <ul className="space-y-1 text-xs font-mono text-slate-600">
+                      <div
+                        key={role}
+                        className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2"
+                      >
+                        <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">
+                          {role}
+                        </div>
+                        <ul className="space-y-1 text-xs font-mono text-slate-600 dark:text-slate-400">
                           {scopes.map((s) => (
                             <li key={s}>{s}</li>
                           ))}
@@ -893,14 +960,15 @@ export default function App() {
           {/* Section: Service Registry */}
           {activeSection === 'services' && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-base font-semibold text-slate-900">
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
                       Modular Service Registry
                     </h2>
-                    <p className="text-xs text-slate-500">
-                      Persisted module endpoints with SSRF validation and live health probing.
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Persisted module endpoints with DNS-rebinding SSRF validation and live health
+                      probing.
                     </p>
                   </div>
                   {canWriteServices && (
@@ -908,23 +976,26 @@ export default function App() {
                       type="button"
                       onClick={() => void handleRegisterSelfCore()}
                       disabled={actionBusy}
-                      className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
+                      className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors"
                     >
-                      Register & Probe Core Self
+                      Register &amp; Probe Core Self
                     </button>
                   )}
                 </div>
 
                 {!firebaseUser ? (
-                  <div className="p-6 text-sm text-slate-600">Sign in to inspect service registry.</div>
+                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
+                    Sign in to inspect service registry.
+                  </div>
                 ) : services.length === 0 ? (
-                  <div className="p-6 text-sm text-slate-600">
-                    No services registered yet. Register Core Platform or a new module endpoint below.
+                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
+                    No services registered yet. Register Core Platform or a new module endpoint
+                    below.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                           <th className="px-5 py-3 font-medium">Service ID</th>
                           <th className="px-5 py-3 font-medium">Module / Version</th>
@@ -934,16 +1005,19 @@ export default function App() {
                           <th className="px-5 py-3 font-medium text-right">Probe</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {services.map((svc) => (
-                          <tr key={svc.serviceId} className="hover:bg-slate-50">
-                            <td className="px-5 py-3 font-mono text-xs text-slate-900">
+                          <tr
+                            key={svc.serviceId}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="px-5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100">
                               {svc.serviceId}
                             </td>
-                            <td className="px-5 py-3 text-xs text-slate-700">
+                            <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
                               {svc.moduleName} · <span className="font-mono">v{svc.version}</span>
                             </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-600 truncate max-w-[260px]">
+                            <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-400 truncate max-w-[260px]">
                               {svc.baseUrl}
                               {svc.healthPath}
                             </td>
@@ -951,16 +1025,16 @@ export default function App() {
                               <span
                                 className={
                                   svc.status === 'healthy'
-                                    ? 'text-emerald-700'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
                                     : svc.status === 'unreachable'
-                                      ? 'text-red-700'
-                                      : 'text-amber-700'
+                                      ? 'text-red-700 dark:text-red-400'
+                                      : 'text-amber-700 dark:text-amber-400'
                                 }
                               >
                                 {svc.status}
                               </span>
                             </td>
-                            <td className="px-5 py-3 font-mono text-xs text-right text-slate-700">
+                            <td className="px-5 py-3 font-mono text-xs text-right text-slate-700 dark:text-slate-300">
                               {svc.lastLatencyMs !== null && svc.lastLatencyMs !== undefined
                                 ? `${svc.lastLatencyMs}ms`
                                 : '—'}
@@ -971,7 +1045,7 @@ export default function App() {
                                   type="button"
                                   onClick={() => void handleProbeService(svc.serviceId)}
                                   disabled={actionBusy}
-                                  className="px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100"
+                                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"
                                 >
                                   Probe
                                 </button>
@@ -988,14 +1062,17 @@ export default function App() {
               {canWriteServices && (
                 <form
                   onSubmit={handleRegisterService}
-                  className="bg-white border border-slate-200 rounded-xl p-6 space-y-4 max-w-3xl"
+                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 max-w-3xl"
                 >
-                  <h3 className="text-base font-semibold text-slate-900">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
                     Register Module Endpoint
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
-                      <label htmlFor="svcId" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="svcId"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Service ID
                       </label>
                       <input
@@ -1006,11 +1083,14 @@ export default function App() {
                         onChange={(e) => setSvcIdInput(e.target.value)}
                         pattern="^[a-zA-Z0-9_-]{3,128}$"
                         required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="svcModule" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="svcModule"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Module Name
                       </label>
                       <input
@@ -1020,11 +1100,14 @@ export default function App() {
                         value={svcModuleInput}
                         onChange={(e) => setSvcModuleInput(e.target.value)}
                         required
-                        className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="svcVersion" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="svcVersion"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Semver
                       </label>
                       <input
@@ -1033,13 +1116,16 @@ export default function App() {
                         value={svcVersionInput}
                         onChange={(e) => setSvcVersionInput(e.target.value)}
                         required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                       />
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label htmlFor="svcBaseUrl" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="svcBaseUrl"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Public Base URL (HTTPS)
                       </label>
                       <input
@@ -1049,11 +1135,14 @@ export default function App() {
                         value={svcUrlInput}
                         onChange={(e) => setSvcUrlInput(e.target.value)}
                         required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="svcHealth" className="block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="svcHealth"
+                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                      >
                         Health Path
                       </label>
                       <input
@@ -1062,12 +1151,15 @@ export default function App() {
                         value={svcHealthPathInput}
                         onChange={(e) => setSvcHealthPathInput(e.target.value)}
                         required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                       />
                     </div>
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="svcCaps" className="block text-xs font-medium text-slate-700">
+                    <label
+                      htmlFor="svcCaps"
+                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                    >
                       Capabilities (comma-separated)
                     </label>
                     <input
@@ -1075,13 +1167,13 @@ export default function App() {
                       type="text"
                       value={svcCapsInput}
                       onChange={(e) => setSvcCapsInput(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                      className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={actionBusy}
-                    className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50"
+                    className="px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
                   >
                     Register Service
                   </button>
@@ -1093,24 +1185,34 @@ export default function App() {
           {/* Section: Audit & Contracts */}
           {activeSection === 'audit' && (
             <div className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200">
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Immutable System Audit Log
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Persisted `audit_events` collection enforced by server-timestamp immutability rules.
-                  </p>
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                      Immutable System Audit Log
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Persisted `audit_events` collection enforced by server-timestamp immutability
+                      rules.
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                    Bus Mode: {eventBusMode}
+                  </span>
                 </div>
 
                 {!firebaseUser ? (
-                  <div className="p-6 text-sm text-slate-600">Sign in to inspect audit events.</div>
+                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
+                    Sign in to inspect audit events.
+                  </div>
                 ) : auditEvents.length === 0 ? (
-                  <div className="p-6 text-sm text-slate-600">No audit events recorded yet.</div>
+                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
+                    No audit events recorded yet.
+                  </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                           <th className="px-5 py-3 font-medium">Timestamp</th>
                           <th className="px-5 py-3 font-medium">Action</th>
@@ -1119,22 +1221,27 @@ export default function App() {
                           <th className="px-5 py-3 font-medium">Summary</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200">
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
                         {auditEvents.map((evt) => (
-                          <tr key={evt.eventId} className="hover:bg-slate-50">
-                            <td className="px-5 py-3 font-mono text-xs text-slate-500 whitespace-nowrap">
+                          <tr
+                            key={evt.eventId}
+                            className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                          >
+                            <td className="px-5 py-3 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
                               {evt.createdAt || '—'}
                             </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-900">
+                            <td className="px-5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100">
                               {evt.module}.{evt.action}
                             </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-600">
+                            <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-400">
                               {evt.actorRole}
                             </td>
-                            <td className="px-5 py-3 text-xs font-medium text-slate-800">
+                            <td className="px-5 py-3 text-xs font-medium text-slate-800 dark:text-slate-200">
                               {evt.outcome}
                             </td>
-                            <td className="px-5 py-3 text-xs text-slate-700">{evt.summary}</td>
+                            <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
+                              {evt.summary}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -1144,42 +1251,49 @@ export default function App() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
                   <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-slate-700" />
-                    <h3 className="text-base font-semibold text-slate-900">
+                    <KeyRound className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
                       OpenAPI v1 Contract Endpoints
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     Served live at <span className="font-mono">/api/v1/core/openapi.json</span>
                   </p>
-                  <ul className="space-y-1.5 text-xs font-mono text-slate-700">
+                  <ul className="space-y-1.5 text-xs font-mono text-slate-700 dark:text-slate-300">
                     {openApiPaths.map((p) => (
-                      <li key={p} className="py-1 border-b border-slate-100 last:border-b-0">
+                      <li
+                        key={p}
+                        className="py-1 border-b border-slate-100 dark:border-slate-800 last:border-b-0"
+                      >
                         /api/v1/core{p}
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
-                  <h3 className="text-base font-semibold text-slate-900">
-                    Recent Event Bus Dispatches
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
+                    Recent Event Bus Dispatches (Admin)
                   </h3>
                   {busDispatches.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      No in-process events dispatched in the current server lifecycle yet.
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      No in-process dispatches visible for current role or lifecycle.
                     </p>
                   ) : (
                     <ul className="space-y-2 text-xs">
                       {busDispatches.map((d, idx) => (
                         <li
                           key={`${d.correlationId}-${idx}`}
-                          className="py-1.5 border-b border-slate-100 last:border-b-0 flex items-center justify-between gap-4"
+                          className="py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-b-0 flex items-center justify-between gap-4"
                         >
-                          <span className="font-mono text-slate-900">{d.event}</span>
-                          <span className="font-mono text-slate-500">{d.dispatchedAt}</span>
+                          <span className="font-mono text-slate-900 dark:text-slate-100">
+                            {d.event} (#{d.sequence})
+                          </span>
+                          <span className="font-mono text-slate-500 dark:text-slate-400">
+                            {d.dispatchedAt}
+                          </span>
                         </li>
                       ))}
                     </ul>

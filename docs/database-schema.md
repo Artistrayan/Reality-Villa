@@ -1,6 +1,9 @@
-# Core Platform Database Schema
+# Core Platform Database Schema & Architecture Decision
 
-## Active Firestore Collections (`firebase-blueprint.json`)
+## Primary Database: Cloud Firestore (Active)
+All persistent Core Platform data lives in Cloud Firestore (`ai-studio-19eb4526-36a1-4b2a-a949-67cd483f6cc2`), accessed via `ICoreStorageProvider` (`FirestoreCoreStorage`) forwarding verified user Bearer tokens so `firestore.rules` enforces database-level authorization.
+
+### Active Collections (`firebase-blueprint.json`)
 1. `/users_public/{userId}` — Non-PII operational identity (`uid`, `displayName`, `role`, `status`, `createdAt`, `updatedAt`).
 2. `/users_private/{userId}` — Isolated PII (`uid`, `email`, `emailVerified`, `lastLoginAt`, `createdAt`, `updatedAt`), readable only by owner or verified admin.
 3. `/admins/{userId}` — Trusted administrator grant registry (`uid`, `email`, `grantedBy`, `createdAt`).
@@ -8,5 +11,5 @@
 5. `/service_registrations/{serviceId}` — Registered modules (`serviceId`, `moduleName`, `version`, `baseUrl`, `healthPath`, `status`, `ownerUid`, `capabilities`, `lastCheckedAt`, `lastLatencyMs`, `createdAt`, `updatedAt`).
 6. `/audit_events/{eventId}` — Immutable audit trail (`eventId`, `correlationId`, `actorUid`, `actorRole`, `module`, `action`, `severity`, `resourceType`, `resourceId`, `outcome`, `summary`, `createdAt`).
 
-## PostgreSQL Parity Migration
-See `database/migrations/0001_core_platform.sql` for the matching relational DDL used in containerized PostgreSQL deployments.
+## Secondary Schema Blueprint: PostgreSQL (Prepared, Inactive)
+`database/migrations/0001_core_platform.sql` defines matching relational tables for future dedicated PostgreSQL infrastructure. It is **not** active alongside Firestore (no dual-write). Migration requires implementing `ICoreStorageProvider` for PostgreSQL without rewriting Core business services.

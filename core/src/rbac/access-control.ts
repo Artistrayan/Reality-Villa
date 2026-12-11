@@ -61,6 +61,15 @@ const ROLE_PERMISSION_MATRIX: Record<UserRole, readonly PermissionScope[]> = {
   ],
 };
 
+const ROLE_RANK: Record<UserRole, number> = {
+  [UserRole.SPECTATOR]: 1,
+  [UserRole.CONTESTANT]: 2,
+  [UserRole.OPERATOR]: 3,
+  [UserRole.MODERATOR]: 4,
+  [UserRole.ADMIN]: 5,
+  [UserRole.SUPER_ADMIN]: 6,
+};
+
 export class AccessControlService implements IAccessControlContract {
   getPermissionsForRole(role: UserRole): PermissionScope[] {
     return [...(ROLE_PERMISSION_MATRIX[role] ?? [])];
@@ -139,6 +148,36 @@ export class AccessControlService implements IAccessControlContract {
         requiredPermission: decision.requiredPermission,
         role: decision.evaluatedRole,
       });
+    }
+  }
+
+  assertRoleAssignmentAllowed(
+    actorRole: UserRole,
+    targetCurrentRole: UserRole,
+    nextRole: UserRole,
+  ): void {
+    if (!this.hasPermission(actorRole, PermissionScope.IDENTITY_ROLE_ASSIGN)) {
+      throw new PlatformError(
+        StandardErrorCode.FORBIDDEN,
+        403,
+        `Role '${actorRole}' is not permitted to assign roles.`,
+      );
+    }
+
+    if (actorRole === UserRole.SUPER_ADMIN) {
+      return;
+    }
+
+    // Non-super_admin (e.g., admin) cannot touch super_admin accounts or promote anyone to super_admin/admin
+    if (
+      ROLE_RANK[targetCurrentRole] >= ROLE_RANK[actorRole] ||
+      ROLE_RANK[nextRole] >= ROLE_RANK[actorRole]
+    ) {
+      throw new PlatformError(
+        StandardErrorCode.FORBIDDEN,
+        403,
+        `Role '${actorRole}' cannot modify or assign peer/higher role '${nextRole}'.`,
+      );
     }
   }
 }

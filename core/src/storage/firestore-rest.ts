@@ -1,3 +1,4 @@
+import type { BatchWriteOperation, VersionedDocument } from '../../../contracts/v1/core-api.ts';
 import firebaseConfig from '../../../firebase-applet-config.json' with { type: 'json' };
 import { StandardErrorCode } from '../../../shared/types/core.ts';
 import { PlatformError } from '../errors/platform-error.ts';
@@ -84,6 +85,7 @@ function decodeDocument<T>(doc: FirestoreRestDocument): T {
 export class FirestoreRestClient {
   private readonly projectId = firebaseConfig.projectId;
   private readonly databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+  private readonly requestTimeoutMs = 10000;
 
   private get baseRoot(): string {
     return `projects/${this.projectId}/databases/${this.databaseId}/documents`;
@@ -97,13 +99,40 @@ export class FirestoreRestClient {
     return `${this.baseRoot}/${collectionPath}/${docId}`;
   }
 
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<globalThis.Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      throw new PlatformError(
+        StandardErrorCode.UPSTREAM_UNAVAILABLE,
+        503,
+        'Database connection failed or timed out.',
+        { reason: error instanceof Error ? error.name : 'network_error' },
+        { cause: error },
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async getDocument<T>(
     collectionPath: string,
     docId: string,
     idToken: string,
   ): Promise<T | null> {
+    const versioned = await this.getDocumentWithVersion<T>(collectionPath, docId, idToken);
+    return versioned ? versioned.data : null;
+  }
+
+  async getDocumentWithVersion<T>(
+    collectionPath: string,
+    docId: string,
+    idToken: string,
+  ): Promise<VersionedDocument<T> | null> {
     const url = `${this.baseUrl}/${encodeURIComponent(collectionPath)}/${encodeURIComponent(docId)}`;
-    const response = await fetch(url, {
+    const response = await this.fetchWithTimeout(url, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -132,7 +161,10 @@ export class FirestoreRestClient {
     }
 
     const doc = (await response.json()) as FirestoreRestDocument;
-    return decodeDocument<T>(doc);
+    return {
+      data: decodeDocument<T>(doc),
+      versionToken: doc.updateTime,
+    };
   }
 
   async listDocuments<T>(
@@ -142,7 +174,7 @@ export class FirestoreRestClient {
   ): Promise<T[]> {
     const clampedPageSize = Math.min(Math.max(pageSize, 1), 100);
     const url = `${this.baseUrl}/${encodeURIComponent(collectionPath)}?pageSize=${clampedPageSize}`;
-    const response = await fetch(url, {
+    const response = await this.fetchWithTimeout(url, {
       method: 'GET',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -166,6 +198,59 @@ export class FirestoreRestClient {
 
     const body = (await response.json()) as { documents?: FirestoreRestDocument[] };
     return (body.documents ?? []).map((doc) => decodeDocument<T>(doc));
+  }
+
+  async queryByField<T>(
+    collectionPath: string,
+    fieldPath: string,
+    value: string | number | boolean,
+    idToken: string,
+    limit = 50,
+  ): Promise<T[]> {
+    const clampedLimit = Math.min(Math.max(limit, 1), 100);
+    const url = `${this.baseUrl}:runQuery`;
+    const body = {
+      structuredQuery: {
+        from: [{ collectionId: collectionPath }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath },
+            op: 'EQUAL',
+            value: toFirestoreValue(value),
+          },
+        },
+        limit: clampedLimit,
+      },
+    };
+
+    const response = await this.fetchWithTimeout(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!response.ok) {
+      if (response.status === 403) {
+        throw new PlatformError(
+          StandardErrorCode.FORBIDDEN,
+          403,
+          'Filtered database query denied by security rules.',
+        );
+      }
+      throw new PlatformError(
+        StandardErrorCode.UPSTREAM_UNAVAILABLE,
+        502,
+        `Database query failed (${response.status}).`,
+      );
+    }
+
+    const rows = (await response.json()) as { document?: FirestoreRestDocument }[];
+    return rows
+      .filter((row): row is { document: FirestoreRestDocument } => Boolean(row.document))
+      .map((row) => decodeDocument<T>(row.document));
   }
 
   async createDocumentWithServerTimestamps<T>(
@@ -198,7 +283,7 @@ export class FirestoreRestClient {
       ],
     };
 
-    const response = await fetch(`${this.baseUrl}:commit`, {
+    const response = await this.fetchWithTimeout(`${this.baseUrl}:commit`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -273,7 +358,7 @@ export class FirestoreRestClient {
       ],
     };
 
-    const response = await fetch(`${this.baseUrl}:commit`, {
+    const response = await this.fetchWithTimeout(`${this.baseUrl}:commit`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -311,7 +396,7 @@ export class FirestoreRestClient {
 
   async deleteDocument(collectionPath: string, docId: string, idToken: string): Promise<void> {
     const url = `${this.baseUrl}/${encodeURIComponent(collectionPath)}/${encodeURIComponent(docId)}`;
-    const response = await fetch(url, {
+    const response = await this.fetchWithTimeout(url, {
       method: 'DELETE',
       headers: {
         Authorization: `Bearer ${idToken}`,
@@ -329,14 +414,91 @@ export class FirestoreRestClient {
     }
   }
 
+  async commitBatch(operations: BatchWriteOperation[], idToken: string): Promise<void> {
+    if (operations.length === 0) return;
+
+    const writes = operations.map((op) => {
+      const name = this.docResourceName(op.collectionPath, op.docId);
+      if (op.type === 'delete') {
+        return { delete: name };
+      }
+      const tsFields = op.serverTimestampFields ?? [];
+      const fields: Record<string, FirestoreValue> = {};
+      for (const [k, v] of Object.entries(op.data ?? {})) {
+        if (v !== undefined && !tsFields.includes(k)) {
+          fields[k] = toFirestoreValue(v);
+        }
+      }
+      const write: Record<string, unknown> = {
+        update: { name, fields },
+        currentDocument:
+          op.type === 'update' && op.expectedVersionToken
+            ? { updateTime: op.expectedVersionToken }
+            : { exists: op.type === 'update' },
+      };
+      if (op.type === 'update' && op.updateMaskFields && op.updateMaskFields.length > 0) {
+        write['updateMask'] = { fieldPaths: op.updateMaskFields };
+      }
+      if (tsFields.length > 0) {
+        write['updateTransforms'] = tsFields.map((fieldPath) => ({
+          fieldPath,
+          setToServerValue: 'REQUEST_TIME',
+        }));
+      }
+      return write;
+    });
+
+    const response = await this.fetchWithTimeout(`${this.baseUrl}:commit`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ writes }),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      if (
+        response.status === 409 ||
+        text.includes('FAILED_PRECONDITION') ||
+        text.includes('ABORTED') ||
+        text.includes('ALREADY_EXISTS')
+      ) {
+        throw new PlatformError(
+          StandardErrorCode.CONFLICT,
+          409,
+          'Concurrent state modification detected; operation aborted.',
+        );
+      }
+      if (response.status === 403) {
+        throw new PlatformError(
+          StandardErrorCode.FORBIDDEN,
+          403,
+          'Atomic batch commit rejected by security rules.',
+        );
+      }
+      throw new PlatformError(
+        StandardErrorCode.UPSTREAM_UNAVAILABLE,
+        502,
+        `Atomic batch commit failed (${response.status}).`,
+        { detail: text.slice(0, 240) },
+      );
+    }
+  }
+
   async pingReachability(): Promise<{ reachable: boolean; latencyMs: number; message: string }> {
     const start = performance.now();
     try {
       const url = `${this.baseUrl}/platform_settings/global`;
-      const response = await fetch(url, { method: 'GET' });
+      const response = await this.fetchWithTimeout(url, { method: 'GET' });
       const latencyMs = Math.round(performance.now() - start);
-      // 401/403 proves Firestore endpoint is live and enforcing security rules
-      if (response.status === 200 || response.status === 401 || response.status === 403 || response.status === 404) {
+      if (
+        response.status === 200 ||
+        response.status === 401 ||
+        response.status === 403 ||
+        response.status === 404
+      ) {
         return {
           reachable: true,
           latencyMs,

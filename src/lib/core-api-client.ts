@@ -141,11 +141,13 @@ export const coreApiClient = {
 
   async listAuditEvents(): Promise<{
     events: AuditEvent[];
+    eventBusMode: string;
     recentBusDispatches: DispatchedEventRecord[];
   }> {
     const res = await authFetch('/api/v1/core/audit');
     return parseEnvelope<{
       events: AuditEvent[];
+      eventBusMode: string;
       recentBusDispatches: DispatchedEventRecord[];
     }>(res);
   },

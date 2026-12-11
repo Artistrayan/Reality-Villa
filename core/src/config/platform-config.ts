@@ -1,4 +1,9 @@
-import type { VerifiedActor } from '../../../contracts/v1/core-api.ts';
+import type {
+  IConfigContract,
+  ICoreStorageProvider,
+  PublicBrandMetadata,
+  VerifiedActor,
+} from '../../../contracts/v1/core-api.ts';
 import {
   CORE_API_VERSION,
   PlatformSettingsUpdateInputSchema,
@@ -7,22 +12,16 @@ import {
   type PlatformSettingsUpdateInput,
 } from '../../../shared/types/core.ts';
 import { PlatformError } from '../errors/platform-error.ts';
-import type { FirestoreRestClient } from '../storage/firestore-rest.ts';
 
-export interface PublicBrandConfig {
-  brandName: string;
-  brandSlug: string;
-  environment: 'development' | 'staging' | 'production';
-  apiVersion: string;
-}
+export type PublicBrandConfig = PublicBrandMetadata;
 
 const DEFAULT_MODULES = ['core'];
 
-export class PlatformConfigService {
-  private readonly store: FirestoreRestClient;
+export class PlatformConfigService implements IConfigContract {
+  private readonly store: ICoreStorageProvider;
   private cachedBrand: PublicBrandConfig;
 
-  constructor(store: FirestoreRestClient) {
+  constructor(store: ICoreStorageProvider) {
     this.store = store;
     this.cachedBrand = this.loadEnvDefaults();
   }
@@ -33,12 +32,13 @@ export class PlatformConfigService {
       rawEnv === 'production' || rawEnv === 'staging' ? rawEnv : 'development';
 
     const brandName = (process.env['PLATFORM_BRAND_NAME'] || 'Reality Villa').trim().slice(0, 80);
-    const brandSlug = (process.env['PLATFORM_BRAND_SLUG'] || 'reality-villa')
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '') || 'platform';
+    const brandSlug =
+      (process.env['PLATFORM_BRAND_SLUG'] || 'reality-villa')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]/g, '-')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '') || 'platform';
 
     return {
       brandName,
@@ -92,7 +92,6 @@ export class PlatformConfigService {
       );
     } catch (error) {
       if (error instanceof PlatformError && error.code === StandardErrorCode.FORBIDDEN) {
-        // Non-admin verified user reading before first admin bootstrap returns env defaults cleanly
         return initial;
       }
       throw error;

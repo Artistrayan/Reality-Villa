@@ -1,4 +1,8 @@
-import type { VerifiedActor } from '../../../contracts/v1/core-api.ts';
+import type {
+  IAuditLoggerContract,
+  ICoreStorageProvider,
+  VerifiedActor,
+} from '../../../contracts/v1/core-api.ts';
 import {
   AuditEventInputSchema,
   StandardErrorCode,
@@ -7,12 +11,11 @@ import {
 } from '../../../shared/types/core.ts';
 import { PlatformError } from '../errors/platform-error.ts';
 import { IdManager } from '../ids/id-manager.ts';
-import type { FirestoreRestClient } from '../storage/firestore-rest.ts';
 
-export class AuditLoggerService {
-  private readonly store: FirestoreRestClient;
+export class AuditLoggerService implements IAuditLoggerContract {
+  private readonly store: ICoreStorageProvider;
 
-  constructor(store: FirestoreRestClient) {
+  constructor(store: ICoreStorageProvider) {
     this.store = store;
   }
 
@@ -77,8 +80,22 @@ export class AuditLoggerService {
     );
   }
 
-  async listRecent(idToken: string, limit = 50): Promise<AuditEvent[]> {
-    const events = await this.store.listDocuments<AuditEvent>('audit_events', idToken, limit);
+  async listForActor(
+    actor: VerifiedActor,
+    canReadAll: boolean,
+    idToken: string,
+    limit = 50,
+  ): Promise<AuditEvent[]> {
+    const events = canReadAll
+      ? await this.store.listDocuments<AuditEvent>('audit_events', idToken, limit)
+      : await this.store.queryByField<AuditEvent>(
+          'audit_events',
+          'actorUid',
+          actor.uid,
+          idToken,
+          limit,
+        );
+
     return events.sort((a, b) => {
       const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
       const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
