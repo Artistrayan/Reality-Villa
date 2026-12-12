@@ -4,7 +4,7 @@ DEFINE_LOG_CATEGORY(LogRealityVilla);
 
 void FRealityVillaModule::StartupModule()
 {
-	UE_LOG(LogRealityVilla, Log, TEXT("RealityVilla module initialized (UE 5.4)."));
+	UE_LOG(LogRealityVilla, Log, TEXT("RealityVilla module initialized (UE 5.9)."));
 }
 
 void FRealityVillaModule::ShutdownModule()

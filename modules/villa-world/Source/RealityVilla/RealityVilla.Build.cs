@@ -18,7 +18,10 @@ public class RealityVilla : ModuleRules
 			"JsonUtilities",
 			"OnlineSubsystem",
 			"OnlineSubsystemUtils",
-			"EnhancedInput"
+			"EnhancedInput",
+			"ProceduralMeshComponent",
+			"UMG",
+			"NavigationSystem"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

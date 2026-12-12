@@ -49,6 +49,32 @@ enum class EVillaRoomStatus : uint8
 	Closed UMETA(DisplayName = "Closed")
 };
 
+UENUM(BlueprintType)
+enum class EVillaArchitecturalRoom : uint8
+{
+	MainEntranceAndReception UMETA(DisplayName = "1. Main Entrance & Reception"),
+	MainLivingRoom UMETA(DisplayName = "2. Main Living Room"),
+	KitchenAndDining UMETA(DisplayName = "3. Kitchen & Dining Area"),
+	GardenAndSwimmingPool UMETA(DisplayName = "4. Garden & Swimming Pool"),
+	BedroomsAndPrivateSuites UMETA(DisplayName = "5. Bedrooms & Private Suites"),
+	ConversationAndSocialLounge UMETA(DisplayName = "6. Conversation & Social Lounge"),
+	OutdoorRecreationArea UMETA(DisplayName = "7. Outdoor Recreation Area")
+};
+
+UENUM(BlueprintType)
+enum class EVillaLightingPreset : uint8
+{
+	Daylight UMETA(DisplayName = "Daylight"),
+	Night UMETA(DisplayName = "Night")
+};
+
+UENUM(BlueprintType)
+enum class EVillaCameraMode : uint8
+{
+	ThirdPerson UMETA(DisplayName = "Third Person"),
+	FirstPerson UMETA(DisplayName = "First Person")
+};
+
 USTRUCT(BlueprintType)
 struct REALITYVILLA_API FVillaZoneDefinition
 {

@@ -2,12 +2,16 @@
 #include "RealityVilla.h"
 #include "Gameplay/VillaCharacter.h"
 #include "Gameplay/VillaGameState.h"
+#include "Gameplay/VillaPlayerController.h"
 #include "Gameplay/VillaPlayerState.h"
 #include "Network/VillaBackendSubsystem.h"
+#include "World/VillaArchitectureBuilder.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/GameSession.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -18,6 +22,7 @@ AVillaGameMode::AVillaGameMode()
 	GameStateClass = AVillaGameState::StaticClass();
 	PlayerStateClass = AVillaPlayerState::StaticClass();
 	DefaultPawnClass = AVillaCharacter::StaticClass();
+	PlayerControllerClass = AVillaPlayerController::StaticClass();
 	bUseSeamlessTravel = true;
 }
 
@@ -52,6 +57,39 @@ void AVillaGameMode::InitGame(const FString& MapName, const FString& Options, FS
 void AVillaGameMode::StartPlay()
 {
 	Super::StartPlay();
+
+	// Ensure the coherent 7-zone 3D Villa Architecture exists even if launched on a blank/generated level
+	if (UWorld* World = GetWorld())
+	{
+		AVillaArchitectureBuilder* ExistingBuilder = nullptr;
+		for (TActorIterator<AVillaArchitectureBuilder> It(World); It; ++It)
+		{
+			ExistingBuilder = *It;
+			break;
+		}
+		if (!ExistingBuilder)
+		{
+			FActorSpawnParameters SpawnParams;
+			ExistingBuilder = World->SpawnActor<AVillaArchitectureBuilder>(FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+		}
+		if (ExistingBuilder)
+		{
+			ExistingBuilder->BuildCompleteVillaIfNeeded();
+		}
+
+		// Ensure a valid Main Entrance PlayerStart exists outside geometry
+		bool bHasPlayerStart = false;
+		for (TActorIterator<APlayerStart> It(World); It; ++It)
+		{
+			bHasPlayerStart = true;
+			break;
+		}
+		if (!bHasPlayerStart)
+		{
+			const FTransform EntranceTx = AVillaArchitectureBuilder::GetMainEntranceSpawnTransform();
+			World->SpawnActor<APlayerStart>(EntranceTx.GetLocation(), EntranceTx.GetRotation().Rotator());
+		}
+	}
 
 	if (AVillaGameState* VGS = GetGameState<AVillaGameState>())
 	{
@@ -122,6 +160,11 @@ void AVillaGameMode::PreLogin(
 		}
 	}
 
+	if (GetNetMode() == NM_Standalone)
+	{
+		return;
+	}
+
 	const FString CandidateUid = UGameplayStatics::ParseOption(Options, TEXT("Uid")).TrimStartAndEnd();
 	if (CandidateUid.Len() < 3 || CandidateUid.Len() > 128)
 	{
@@ -183,6 +226,11 @@ void AVillaGameMode::PostLogin(APlayerController* NewPlayer)
 	PendingUidByController.Remove(NewPlayer);
 	PendingTokenByController.Remove(NewPlayer);
 
+	if (GetNetMode() == NM_Standalone && ParticipantUid.IsEmpty())
+	{
+		ParticipantUid = TEXT("local_explorer");
+	}
+
 	if (ParticipantUid.IsEmpty())
 	{
 		KickInvalidController(NewPlayer, TEXT("Missing authoritative participant UID."));
@@ -197,8 +245,10 @@ void AVillaGameMode::PostLogin(APlayerController* NewPlayer)
 		return;
 	}
 
+	const bool bValidateRemoteJoin = bRequireBackendJoinValidation && GetNetMode() != NM_Standalone;
+
 	VPS->ServerSetIdentity(ParticipantUid, TEXT("contestant"), ActiveInstanceId);
-	VPS->ServerSetPresenceStatus(bRequireBackendJoinValidation ? EVillaPresenceStatus::Connecting : EVillaPresenceStatus::Online);
+	VPS->ServerSetPresenceStatus(bValidateRemoteJoin ? EVillaPresenceStatus::Connecting : EVillaPresenceStatus::Online);
 	VPS->ServerSetCurrentZone(EVillaZoneId::LivingLounge);
 
 	FVillaParticipantSnapshot Snapshot;
@@ -209,7 +259,7 @@ void AVillaGameMode::PostLogin(APlayerController* NewPlayer)
 	Snapshot.ActiveZoneId = VPS->CurrentZoneId;
 	VGS->ServerUpsertParticipant(Snapshot);
 
-	if (bRequireBackendJoinValidation)
+	if (bValidateRemoteJoin)
 	{
 		UGameInstance* GI = GetGameInstance();
 		UVillaBackendSubsystem* Backend = GI ? GI->GetSubsystem<UVillaBackendSubsystem>() : nullptr;

@@ -1,6 +1,7 @@
 #include "Misc/AutomationTest.h"
 #include "Network/VillaBackendSubsystem.h"
 #include "Performance/VillaGraphicsSettingsSubsystem.h"
+#include "World/VillaArchitectureBuilder.h"
 #include "World/VillaZoneStreamingSubsystem.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -56,5 +57,45 @@ bool FVillaScalabilityPoolTest::RunTest(const FString& Parameters)
 		UVillaGraphicsSettingsSubsystem::GetPoolSizeMbForTier(EVillaQualityTier::Medium), 600);
 	TestEqual(TEXT("High tier pool must clamp to 1200MB"),
 		UVillaGraphicsSettingsSubsystem::GetPoolSizeMbForTier(EVillaQualityTier::High), 1200);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FVillaPhase2ArchitecturalLayoutTest,
+	"RealityVilla.World.Phase2SevenConnectedRooms",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FVillaPhase2ArchitecturalLayoutTest::RunTest(const FString& Parameters)
+{
+	const FTransform EntranceTx = AVillaArchitectureBuilder::GetMainEntranceSpawnTransform();
+	TestEqual(
+		TEXT("Player spawn must start in Main Entrance & Reception"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(EntranceTx.GetLocation()),
+		EVillaArchitecturalRoom::MainEntranceAndReception);
+
+	TestEqual(TEXT("Living room coordinate check"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(100.0f, 0.0f, 100.0f)),
+		EVillaArchitecturalRoom::MainLivingRoom);
+
+	TestEqual(TEXT("Kitchen & Dining coordinate check"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(100.0f, 1000.0f, 100.0f)),
+		EVillaArchitecturalRoom::KitchenAndDining);
+
+	TestEqual(TEXT("Garden & Pool coordinate check"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(1300.0f, 200.0f, 100.0f)),
+		EVillaArchitecturalRoom::GardenAndSwimmingPool);
+
+	TestEqual(TEXT("Private Suites coordinate check"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(-900.0f, -1000.0f, 100.0f)),
+		EVillaArchitecturalRoom::BedroomsAndPrivateSuites);
+
+	TestEqual(TEXT("Social Lounge coordinate check"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(-900.0f, 1000.0f, 100.0f)),
+		EVillaArchitecturalRoom::ConversationAndSocialLounge);
+
+	TestEqual(TEXT("Outdoor Recreation coordinate check"),
+		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(1300.0f, -1100.0f, 100.0f)),
+		EVillaArchitecturalRoom::OutdoorRecreationArea);
+
 	return true;
 }

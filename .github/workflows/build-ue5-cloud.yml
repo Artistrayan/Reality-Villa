@@ -132,16 +132,24 @@ jobs:
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/project" \
             --mount "type=bind,source=$ARCHIVE_PATH,target=/archive" \
             "$UE_IMAGE" \
-            /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
-              "-project=$PROJECT_PATH" \
-              -noP4 \
-              -unattended \
-              -utf8output \
-              "${PLATFORM_ARGS[@]}" \
-              "-clientconfig=$CONFIG" \
-              "-serverconfig=$CONFIG" \
-              -build -cook -stage -pak -archive \
-              -archivedirectory=/archive
+            bash -lc "
+              set -euo pipefail
+              /home/ue4/UnrealEngine/Engine/Build/BatchFiles/Linux/Build.sh RealityVillaEditor Linux Development -Project='$PROJECT_PATH' -WaitMutex
+              if [ ! -f /project/modules/villa-world/Content/Maps/Villa_Main.umap ]; then
+                /home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd '$PROJECT_PATH' -run=pythonscript -script='/project/modules/villa-world/Content/Python/generate_villa_main_map.py' -nop4 -unattended -nullrhi -stdout -FullStdOutLogOutput
+              fi
+              /home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd '$PROJECT_PATH' -ExecCmds='Automation RunTests RealityVilla; Quit' -nop4 -unattended -nullrhi -stdout -FullStdOutLogOutput
+              /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
+                '-project=$PROJECT_PATH' \
+                -noP4 \
+                -unattended \
+                -utf8output \
+                ${PLATFORM_ARGS[*]} \
+                '-clientconfig=$CONFIG' \
+                '-serverconfig=$CONFIG' \
+                -build -cook -stage -pak -archive \
+                -archivedirectory=/archive
+            "
 
           test -n "$(find "$ARCHIVE_PATH" -type f -print -quit)"
           echo "UE 5.9 BuildCookRun completed and produced archive files."
