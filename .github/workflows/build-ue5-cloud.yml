@@ -1,4 +1,4 @@
-name: Cloud Build — Unreal Engine 5 (Manual Self-Hosted Runner)
+name: Cloud Build — Unreal Engine 5.9 (Manual Self-Hosted Runner)
 
 # Manual dispatch only. This workflow never provisions or starts paid cloud compute.
 # A user-approved self-hosted runner and a real UE5 project are prerequisites.
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       ue_container_tag:
-        description: "Epic Games UE5 container tag on ghcr.io/epicgames/unreal-engine"
+        description: "Epic Games UE 5.9 container tag on ghcr.io/epicgames/unreal-engine; confirm tag availability before dispatch"
         type: string
-        default: "dev-5.4"
+        default: "dev-5.9"
         required: true
       build_target:
         description: "Target package to build"
@@ -36,7 +36,7 @@ concurrency:
 
 jobs:
   ue5-cloud-build:
-    name: UE5 ${{ inputs.build_target }} (${{ inputs.build_configuration }})
+    name: UE 5.9 ${{ inputs.build_target }} (${{ inputs.build_configuration }})
     runs-on:
       - self-hosted
       - linux
@@ -144,7 +144,7 @@ jobs:
               -archivedirectory=/archive
 
           test -n "$(find "$ARCHIVE_PATH" -type f -print -quit)"
-          echo "UE5 BuildCookRun completed and produced archive files."
+          echo "UE 5.9 BuildCookRun completed and produced archive files."
 
       - name: Upload UE5 packaged build artifact
         uses: actions/upload-artifact@v4
