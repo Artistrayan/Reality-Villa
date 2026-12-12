@@ -309,15 +309,21 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     for(let z=-1320;z<=1320;z+=460) addDetailBox(-400,-0.4,z,1980,1,2,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
 
     // Furnishings are exclusively imported real-world GLB assets. No primitive-geometry furniture fallback is permitted.
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.setCrossOrigin('anonymous');
     const loadRealFurniture = (
       name: string,
       url: string,
       position: [number, number, number],
       rotationY = 0,
-      scale = 100
+      scale = 100,
+      resources: Record<string, string> = {}
     ) => {
+      const manager = new THREE.LoadingManager();
+      manager.setURLModifier((requestedUrl) => {
+        const fileName = decodeURIComponent(requestedUrl.split('/').pop() || requestedUrl);
+        return resources[fileName] || requestedUrl;
+      });
+      const gltfLoader = new GLTFLoader(manager);
+      gltfLoader.setCrossOrigin('anonymous');
       gltfLoader.load(
         url,
         (gltf) => {
@@ -396,11 +402,37 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     );
 
     // Coordinated real-asset placements across all seven villa zones.
+    // Official Poly Haven 1K glTF assets. Geometry and PBR textures are fetched
+    // from the original CC0 distribution; URL remapping handles the model's
+    // separate geometry and texture files without relying on third-party mirrors.
+    const sofa03Resources: Record<string, string> = {
+      'sofa_03.bin': 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/sofa_03/sofa_03.bin',
+      'sofa_03_diff_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_03/sofa_03_diff_1k.jpg',
+      'sofa_03_nor_gl_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_03/sofa_03_nor_gl_1k.jpg',
+      'sofa_03_rough_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_03/sofa_03_rough_1k.jpg'
+    };
+    const gothicCoffeeTableResources: Record<string, string> = {
+      'gothic_coffee_table.bin': 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/gothic_coffee_table/gothic_coffee_table.bin',
+      'gothic_coffee_table_nor_gl_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_coffee_table/gothic_coffee_table_nor_gl_1k.jpg',
+      'gothic_coffee_table_diff_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_coffee_table/gothic_coffee_table_diff_1k.jpg',
+      'gothic_coffee_table_arm_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_coffee_table/gothic_coffee_table_arm_1k.jpg'
+    };
+
     loadRealFurniture(
-      'Sofa 01 — Main Living Room',
-      'https://image3d.io/models/files/sofa-01/sofa-01.glb',
-      [80, 0, -250],
-      Math.PI
+      'Sofa 03 — Main Living Room · Poly Haven CC0',
+      'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/sofa_03/sofa_03_1k.gltf',
+      [0, 0, -160],
+      Math.PI,
+      100,
+      sofa03Resources
+    );
+    loadRealFurniture(
+      'Gothic Coffee Table — Main Living Room · Poly Haven CC0',
+      'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/gothic_coffee_table/gothic_coffee_table_1k.gltf',
+      [0, 0, 100],
+      0,
+      100,
+      gothicCoffeeTableResources
     );
     loadRealFurniture(
       'Sofa 01 — Conversation Lounge',
