@@ -94,32 +94,37 @@ export function createRateLimiter(options: RateLimitOptions) {
 
 export function getAllowedOrigins(): Set<string> {
   const origins = new Set<string>();
+  const addOrigin = (raw: string | undefined) => {
+    if (!raw) return;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === '*') return;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Ignore invalid origin entries
+    }
+  };
+
   const rawList = process.env['CORS_ALLOWED_ORIGINS'] || '';
   for (const part of rawList.split(',')) {
-    const trimmed = part.trim();
-    if (trimmed && trimmed !== '*') {
-      try {
-        origins.add(new URL(trimmed).origin);
-      } catch {
-        // Ignore invalid origin entries
-      }
-    }
+    addOrigin(part);
   }
-  const appUrl = process.env['APP_URL'];
-  if (appUrl) {
-    try {
-      origins.add(new URL(appUrl).origin);
-    } catch {
-      // Ignore placeholder APP_URL values
-    }
-  }
+  addOrigin(process.env['GITHUB_PAGES_ORIGIN']);
+  addOrigin(process.env['APP_URL']);
   return origins;
 }
 
 export function createCorsMiddleware(allowedOriginsProvider: () => Set<string> = getAllowedOrigins) {
   return (req: Request, res: Response, next: NextFunction): void => {
+    res.setHeader('Vary', 'Origin');
+
     const origin = req.headers.origin;
-    if (!origin) {
+    // Native Android and server clients do not send a browser Origin header;
+    // do not misclassify them as cross-origin browser traffic.
+    if (origin === undefined) {
       next();
       return;
     }
@@ -129,7 +134,7 @@ export function createCorsMiddleware(allowedOriginsProvider: () => Set<string> =
     const sameOrigin = hostHeader ? `${protoHeader}://${hostHeader}` : '';
 
     const allowed = allowedOriginsProvider();
-    const isPermitted = origin === sameOrigin || allowed.has(origin);
+    const isPermitted = origin.length > 0 && (origin === sameOrigin || allowed.has(origin));
 
     if (!isPermitted) {
       if (req.method === 'OPTIONS') {
@@ -150,13 +155,15 @@ export function createCorsMiddleware(allowedOriginsProvider: () => Set<string> =
     }
 
     res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Authorization, Content-Type, X-Correlation-Id',
+      'Authorization, Content-Type, X-Correlation-Id, X-Client-Platform',
     );
-    res.setHeader('Access-Control-Expose-Headers', 'X-Correlation-Id, X-API-Version');
+    res.setHeader(
+      'Access-Control-Expose-Headers',
+      'X-Correlation-Id, X-API-Version, X-RateLimit-Limit, X-RateLimit-Remaining',
+    );
 
     if (req.method === 'OPTIONS') {
       res.status(204).end();

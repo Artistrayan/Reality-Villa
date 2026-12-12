@@ -1,0 +1,116 @@
+name: Cloud Build — Unreal Engine 5 (Manual Self-Hosted Runner)
+
+# Manual dispatch ONLY: never consumes paid Cloud Runner compute automatically.
+# Requires a user-approved Self-Hosted Linux Runner provisioned per docs/development-roadmap-and-cloud-build.md
+on:
+  workflow_dispatch:
+    inputs:
+      ue_container_tag:
+        description: "Epic Games UE5 container tag on ghcr.io/epicgames/unreal-engine"
+        type: string
+        default: "dev-5.4"
+      build_target:
+        description: "Target package to build on Linux UE5 container"
+        type: choice
+        options:
+          - LinuxServer
+          - Linux
+          - Android
+        default: LinuxServer
+      build_configuration:
+        description: "Unreal Build Configuration"
+        type: choice
+        options:
+          - Development
+          - Shipping
+        default: Development
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ue5-cloud-build-${{ inputs.build_target }}
+  cancel-in-progress: true
+
+jobs:
+  ue5-cloud-build:
+    name: UE5 ${{ inputs.build_target }} (${{ inputs.build_configuration }})
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - ue5
+
+    steps:
+      - name: Verify Stage 2 UE5 project descriptor exists
+        run: |
+          if [ ! -d "modules/villa-world" ]; then
+            echo "modules/villa-world/ is not yet present. Scaffold UE5 project files before invoking Cloud Build."
+            exit 1
+          fi
+
+      - name: Checkout repository (with Git LFS for Unreal assets)
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Authenticate to Epic Games GHCR registry
+        env:
+          GHCR_EPIC_USER: ${{ secrets.GHCR_EPIC_USER }}
+          GHCR_EPIC_TOKEN: ${{ secrets.GHCR_EPIC_TOKEN }}
+        run: |
+          if [ -z "$GHCR_EPIC_USER" ] || [ -z "$GHCR_EPIC_TOKEN" ]; then
+            echo "Missing GHCR_EPIC_USER or GHCR_EPIC_TOKEN GitHub Secrets (Epic-linked GitHub PAT)."
+            exit 1
+          fi
+          printf '%s' "$GHCR_EPIC_TOKEN" | docker login ghcr.io -u "$GHCR_EPIC_USER" --password-stdin
+
+      - name: Run UnrealBuildTool & Unreal Automation Tool (BuildCookRun)
+        env:
+          UE_IMAGE: "ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}"
+          TARGET: "${{ inputs.build_target }}"
+          CONFIG: "${{ inputs.build_configuration }}"
+          UE5_DDC_PATH: "${{ vars.UE5_SHARED_DDC_DIR }}"
+        run: |
+          UPROJECT_REL="$(find modules/villa-world -maxdepth 2 -name '*.uproject' | head -n 1)"
+          if [ -z "$UPROJECT_REL" ]; then
+            echo "No .uproject file found under modules/villa-world/."
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/ue5-archive"
+          DDC_FLAG=""
+          if [ -n "$UE5_DDC_PATH" ]; then
+            DDC_FLAG="-ddc=InstalledDerivedDataBackendGraph"
+          fi
+
+          if [ "$TARGET" = "LinuxServer" ]; then
+            PLATFORM_ARGS="-platform=Linux -server -noclient"
+          elif [ "$TARGET" = "Android" ]; then
+            PLATFORM_ARGS="-platform=Android -cookflavor=ASTC"
+          else
+            PLATFORM_ARGS="-platform=Linux"
+          fi
+
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/project" \
+            -v "$RUNNER_TEMP/ue5-archive:/archive" \
+            "$UE_IMAGE" \
+            /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
+              -project="/project/$UPROJECT_REL" \
+              -noP4 \
+              -utf8output \
+              $PLATFORM_ARGS \
+              -clientconfig="$CONFIG" \
+              -serverconfig="$CONFIG" \
+              -build -cook -stage -pak -archive \
+              -archivedirectory=/archive \
+              $DDC_FLAG
+
+      - name: Upload UE5 packaged build artifact (external from Git)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ue5-${{ inputs.build_target }}-${{ inputs.build_configuration }}
+          path: ${{ runner.temp }}/ue5-archive/**
+          if-no-files-found: error
+          retention-days: 14

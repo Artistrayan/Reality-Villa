@@ -17,6 +17,30 @@ import type {
 } from '../../shared/types/core.ts';
 import { auth } from './firebase.ts';
 
+/**
+ * Resolves the independent Backend base URL from build-time environment config
+ * (`VITE_API_BASE_URL`). Falls back to same-origin (`""`) for local Express/Cloud Run.
+ */
+export function resolveApiBaseUrl(rawOverride?: string): string {
+  const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
+  const configured = rawOverride ?? metaEnv?.['VITE_API_BASE_URL'] ?? '';
+  const trimmed = configured.trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return '';
+  }
+  const parsed = new URL(trimmed);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('VITE_API_BASE_URL must use http or https.');
+  }
+  return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, ''));
+}
+
+export function buildCoreApiUrl(routePath: string, baseOverride?: string): string {
+  const normalizedPath = routePath.startsWith('/') ? routePath : `/${routePath}`;
+  const base = resolveApiBaseUrl(baseOverride);
+  return `${base}${normalizedPath}`;
+}
+
 async function parseEnvelope<T>(response: Response): Promise<T> {
   const payload = (await response.json()) as ApiEnvelope<T>;
   if (!response.ok || !payload.ok || payload.data === undefined) {
@@ -25,7 +49,13 @@ async function parseEnvelope<T>(response: Response): Promise<T> {
   return payload.data;
 }
 
-async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
+async function publicFetch(routePath: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set('X-Client-Platform', 'web');
+  return fetch(buildCoreApiUrl(routePath), { ...init, headers });
+}
+
+async function authFetch(routePath: string, init: RequestInit = {}): Promise<Response> {
   await auth.authStateReady();
   const currentUser = auth.currentUser;
   if (!currentUser) {
@@ -34,10 +64,11 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
   const token = await currentUser.getIdToken();
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
+  headers.set('X-Client-Platform', 'web');
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  return fetch(path, { ...init, headers });
+  return fetch(buildCoreApiUrl(routePath), { ...init, headers });
 }
 
 export interface IdentityMePayload {
@@ -48,13 +79,17 @@ export interface IdentityMePayload {
 }
 
 export const coreApiClient = {
+  getResolvedBaseUrl(): string {
+    return resolveApiBaseUrl() || '(same-origin)';
+  },
+
   async getPublicConfig(): Promise<PublicBrandConfig> {
-    const res = await fetch('/api/v1/core/config/public');
+    const res = await publicFetch('/api/v1/core/config/public');
     return parseEnvelope<PublicBrandConfig>(res);
   },
 
   async getHealth(): Promise<HealthProbeReport> {
-    const res = await fetch('/api/v1/core/health');
+    const res = await publicFetch('/api/v1/core/health');
     const payload = (await res.json()) as ApiEnvelope<HealthProbeReport>;
     if (!payload.data) {
       throw new Error(payload.error?.message || 'Unable to load health report.');
@@ -63,7 +98,7 @@ export const coreApiClient = {
   },
 
   async getOpenApiSpec(): Promise<Record<string, unknown>> {
-    const res = await fetch('/api/v1/core/openapi.json');
+    const res = await publicFetch('/api/v1/core/openapi.json');
     if (!res.ok) throw new Error('Failed to fetch OpenAPI specification.');
     return (await res.json()) as Record<string, unknown>;
   },

@@ -1,0 +1,2 @@
+-keep class com.realityvilla.client.data.** { *; }
+-dontwarn okio.**

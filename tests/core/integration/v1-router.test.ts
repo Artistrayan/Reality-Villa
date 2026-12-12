@@ -257,11 +257,65 @@ describe('Core Platform v1 HTTP API, Concurrency, Audit & Fault Recovery Integra
     expect(spec.paths['/services/{serviceId}/probe']).toBeDefined();
   });
 
-  it('rejects disallowed CORS origins, malformed JSON (400), and oversized payloads (413)', async () => {
-    const corsRes = await fetch(`${baseUrl}/api/v1/core/config/public`, {
-      headers: { Origin: 'https://malicious.example.net' },
-    });
-    expect(corsRes.status).toBe(403);
+  it('isolates Web CORS origins from Native Android requests, rejects bad JSON (400), and rejects oversized payloads (413)', async () => {
+    const prevCors = process.env['CORS_ALLOWED_ORIGINS'];
+    process.env['CORS_ALLOWED_ORIGINS'] = 'https://studio-owner.github.io';
+
+    try {
+      // 1. Disallowed browser Origin -> 403
+      const corsRes = await fetch(`${baseUrl}/api/v1/core/config/public`, {
+        headers: { Origin: 'https://malicious.example.net' },
+      });
+      expect(corsRes.status).toBe(403);
+
+      // 2. Empty or "null" browser Origin -> 403
+      const nullOriginRes = await fetch(`${baseUrl}/api/v1/core/config/public`, {
+        headers: { Origin: 'null' },
+      });
+      expect(nullOriginRes.status).toBe(403);
+
+      // 3. Allowed GitHub Pages Origin OPTIONS preflight + GET -> 204 / 200 with CORS headers
+      const preflightRes = await fetch(`${baseUrl}/api/v1/core/config/public`, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://studio-owner.github.io',
+          'Access-Control-Request-Method': 'GET',
+          'Access-Control-Request-Headers': 'Authorization, X-Client-Platform',
+        },
+      });
+      expect(preflightRes.status).toBe(204);
+      expect(preflightRes.headers.get('access-control-allow-origin')).toBe(
+        'https://studio-owner.github.io',
+      );
+      expect(preflightRes.headers.get('access-control-allow-headers')).toContain(
+        'X-Client-Platform',
+      );
+
+      // 4. Native Android request (no Origin header) passes without browser CORS headers,
+      //    while protected endpoints still strictly enforce Bearer auth (401).
+      const androidPublicRes = await fetch(`${baseUrl}/api/v1/core/config/public`, {
+        headers: { 'X-Client-Platform': 'android' },
+      });
+      expect(androidPublicRes.status).toBe(200);
+      expect(androidPublicRes.headers.get('vary')).toBe('Origin');
+      expect(androidPublicRes.headers.get('access-control-allow-origin')).toBeNull();
+
+      const androidProtectedNoAuth = await fetch(`${baseUrl}/api/v1/core/identity/me`, {
+        headers: { 'X-Client-Platform': 'android' },
+      });
+      expect(androidProtectedNoAuth.status).toBe(401);
+
+      const androidProtectedWithAuth = await fetch(`${baseUrl}/api/v1/core/identity/me`, {
+        headers: {
+          Authorization: 'Bearer token_cont',
+          'X-Client-Platform': 'android',
+        },
+      });
+      expect(androidProtectedWithAuth.status).toBe(200);
+    } finally {
+      if (prevCors === undefined) delete process.env['CORS_ALLOWED_ORIGINS'];
+      else process.env['CORS_ALLOWED_ORIGINS'] = prevCors;
+    }
 
     const badJsonRes = await fetch(`${baseUrl}/api/v1/core/config`, {
       method: 'PUT',

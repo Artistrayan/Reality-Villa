@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { Eye, Layers, MonitorSmartphone, Shield, UserCheck } from 'lucide-react';
 import designTokens from '../../../design/tokens.json';
+import avatarParticipantImg from '../../assets/images/avatar_participant_studio_1796957341945.jpg';
+import villaAerialImg from '../../assets/images/villa_aerial_masterplan_1796957342491.jpg';
+import villaEntertainmentImg from '../../assets/images/villa_entertainment_hall_1796957342083.jpg';
+import villaHeroImg from '../../assets/images/villa_hero_sunset_1796957342542.jpg';
+import villaLoungeImg from '../../assets/images/villa_lounge_interior_1796957340744.jpg';
+import villaPoolDeckImg from '../../assets/images/villa_pool_deck_1796957341532.jpg';
 
 interface VillaZoneSpec {
   id: string;
@@ -18,7 +24,7 @@ const VILLA_ZONES: VillaZoneSpec[] = [
     id: 'zone_pool_deck',
     name: '01. Infinity Pool & Firepit Terrace',
     subtitle: 'Outdoor twilight gathering hub with planar water shader and spatial campfire audio.',
-    image: '/src/assets/images/villa_pool_deck_1796957341532.jpg',
+    image: villaPoolDeckImg,
     aspect: '4:3',
     lighting: 'Dusk directional fill + recessed underwater point lights',
     interactions: 'Sunken seating nodes · Spatial firepit warmth zone · Deck lounge chairs',
@@ -28,7 +34,7 @@ const VILLA_ZONES: VillaZoneSpec[] = [
     id: 'zone_living_lounge',
     name: '02. Living Lounge & Dining Pavilion',
     subtitle: 'Primary interior social crossroads with frameless terrace sightlines.',
-    image: '/src/assets/images/villa_lounge_interior_1796957340744.jpg',
+    image: villaLoungeImg,
     aspect: '4:3',
     lighting: 'Warm indirect cove strips + exterior blue-hour bounce',
     interactions: 'Sculptural sofa seating · 8-seat walnut dining · Sliding glass threshold',
@@ -38,7 +44,7 @@ const VILLA_ZONES: VillaZoneSpec[] = [
     id: 'zone_entertainment',
     name: '03. Acoustic Entertainment Lounge',
     subtitle: 'Sound-isolated screening and group activity room with acoustic attenuation.',
-    image: '/src/assets/images/villa_entertainment_hall_1796957342083.jpg',
+    image: villaEntertainmentImg,
     aspect: '4:3',
     lighting: '2700K vertical walnut slat wash + controlled screen luminance',
     interactions: 'Modular slate seating · Shared media screen · Acoustic doorway occlusion',
@@ -48,7 +54,7 @@ const VILLA_ZONES: VillaZoneSpec[] = [
     id: 'zone_masterplan',
     name: '04. Hillside Compound Masterplan',
     subtitle: 'Expandable seven-zone architectural layout linking garden, kitchen, and terraces.',
-    image: '/src/assets/images/villa_aerial_masterplan_1796957342491.jpg',
+    image: villaAerialImg,
     aspect: '16:9',
     lighting: 'Golden-to-blue twilight skybox with baked global illumination',
     interactions: 'NavMesh stone pathways · Expandable zone portals for future seasons',
@@ -292,7 +298,7 @@ export function ProductShowcase({
 
         <div className="lg:col-span-7 relative min-h-[320px] lg:min-h-[440px]">
           <SafeImage
-            src="/src/assets/images/villa_hero_sunset_1796957342542.jpg"
+            src={villaHeroImg}
             alt="Architectural sunset view of the modern glass and travertine villa overlooking the infinity pool"
             className="w-full h-full object-cover"
           />
@@ -376,7 +382,7 @@ export function ProductShowcase({
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden flex flex-col">
           <div className="aspect-square w-full overflow-hidden">
             <SafeImage
-              src="/src/assets/images/avatar_participant_studio_1796957341945.jpg"
+              src={avatarParticipantImg}
               alt="Participant 3D character avatar studio look reference"
               className="w-full h-full object-cover"
             />

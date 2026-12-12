@@ -31,3 +31,15 @@ All modules live inside one Git monorepo with strict ownership boundaries:
 - **Current Implementation (`InMemoryRateLimitStore`)**: Strictly **in-memory, single-instance** (`mode: 'in-memory-single-instance'`). Valid only when running a single Core Platform server process (such as current preview / Stage 1). It relies on `app.set('trust proxy', 1)` to extract client IP accurately behind Cloud Run / reverse proxies.
 - **Multi-Node Limitation**: When deploying `N > 1` Core Platform replicas behind a load balancer, each replica maintains isolated memory buckets, effectively multiplying per-client allowance by `N`.
 - **Redis Upgrade Path**: Implement `IRateLimitStore` (`core/src/middleware/security.ts`) backed by Redis using an atomic Lua sliding-window or fixed-window `INCR` + `PEXPIRE` script (`key = rl:{prefix}:{ip}:{windowBucket}`, returning `{ count, resetAtMs }`), sharing state across all horizontal replicas without altering Express route handlers.
+
+## 6. Cross-Platform Clients (Web on GitHub Pages + Native Android)
+- Both the Web SPA (`src/`) and Native Android Client (`modules/android-client/`) share the single versioned Backend API (`/api/v1/core/*`).
+- All auth verification, RBAC checks, platform settings, and audit logging execute server-side; CORS strictly restricts browser `Origin` headers to configured Web origins while permitting `Origin`-less Native Android HTTP traffic authenticated via Firebase Bearer tokens.
+- Full deployment, subpath build, and APK verification procedures live in `docs/multi-platform-deployment.md`.
+
+
+## 6. Cross-Platform Clients (Web on GitHub Pages + Native Android)
+- Both the Web SPA (`src/`) and Native Android Client (`modules/android-client/`) share the single versioned Backend API (`/api/v1/core/*`).
+- All auth verification, RBAC checks, platform settings, and audit logging execute server-side; CORS strictly restricts browser `Origin` headers to configured Web origins while permitting `Origin`-less Native Android HTTP traffic authenticated via Firebase Bearer tokens.
+- Full deployment, subpath build, and APK verification procedures live in `docs/multi-platform-deployment.md`.
+
