@@ -91,3 +91,32 @@
 - **PBR Materials**: Travertine (`albedo/ORM/normal`), oiled walnut, brushed bronze, acoustic felt, pool tile.
 - **Audio & Ambience**: Spatialized water lap, firepit crackle, subtle wind rustle (Ogg/Opus compressed).
 - **Avatar Base & Rig**: Humanoid modular skeleton, 4–6 resort outfit presets, locomotion/idle/sit/talk blendspaces.
+
+
+---
+
+## 10. Unreal Engine 5.9 Feature Integration Policy
+
+The target engine baseline for new Villa World work is UE 5.9. The following capabilities are relevant, but their maturity and platform scope must be respected:
+
+| UE 5.9 capability | Reality Villa use | Production rule |
+|---|---|---|
+| Unreal MCP + expanded Python editor APIs | Agent-assisted level assembly, asset inspection, profiling, repeatable editor tasks | Authoring only; reviewed diffs; no production secrets or participant data |
+| Unreal Assistant external agents | Delegate bounded editor tasks to Codex or another supported agent | Optional toolchain; human approval and CI required |
+| MetaHuman Animator automation / animation tools | Create and process facial/body performance assets | Validate licensing, runtime cost, Android LOD and memory before adoption |
+| Gaussian Splats (Experimental) | Optional photorealistic scanned reference zones or background capture | Never use as the only collision/navigation representation; benchmark mobile GPU/memory |
+| Dynamic Wind (Experimental) | Subtle foliage response in garden/terrace | Optional visual effect; disable or simplify on Low/Medium Android tiers |
+| GaiA / Guided Animation and Unreal Animation Framework (Experimental) | Authoring-time animation exploration | Bake/export reviewed animation assets; do not make runtime dependent on experimental generation |
+| Web platform (Experimental, WebAssembly/WebGPU) | Future browser-based 3D spectator experiment | Keep current React/Vite web client until compatibility and performance gates pass |
+
+### 10.1 Mobile-first constraints
+
+- UE 5.9 desktop feature availability is not evidence of Android support.
+- Maintain a mobile-forward rendering path and conservative scalability profiles.
+- Do not require hardware ray tracing, desktop Lumen, or experimental rendering features for the Android experience.
+- Validate on physical Android devices, including sustained thermal behavior, GPU frame time, memory, shader compilation, and network quality.
+- The existing numeric budgets in this document are engineering targets, not verified device results; adjust them only from captured profiling data.
+
+### 10.2 Spatial audio and multiplayer
+
+UE 5.9 adoption does not change the server-authoritative multiplayer design. Participant identity, permissions, season membership, persistence, moderation, and authoritative state remain backend/server controlled. Spatial voice must be independently designed and load-tested; no experimental animation, rendering, or web feature is allowed to affect voice privacy boundaries or spectator permissions.
