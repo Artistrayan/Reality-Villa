@@ -170,8 +170,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x5a88a0, roughness: 0.1, transparent: true, opacity: 0.4, side: THREE.DoubleSide });
     const waterMat = new THREE.MeshStandardMaterial({ color: 0x1089a8, roughness: 0.1, transparent: true, opacity: 0.7 });
     const lawnMat = new THREE.MeshStandardMaterial({ color: 0x285c24, roughness: 0.9 });
-    const fabricMat = new THREE.MeshStandardMaterial({ color: 0xb8b0a6, roughness: 0.8 });
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc49a45, roughness: 0.3, metalness: 0.8 });
+    const fabricMat = new THREE.MeshStandardMaterial({ color: 0xe7ddcc, roughness: 0.88 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc8a45e, roughness: 0.26, metalness: 0.84 });
     const applianceMat = new THREE.MeshStandardMaterial({ color: 0xd0d4dc, roughness: 0.2, metalness: 0.9 });
     const tvScreenMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.1, emissive: new THREE.Color(0x112244) });
     const mirrorMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.05, metalness: 0.95 });
@@ -270,10 +270,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     // Luxury architectural detailing: layered stone floors, walnut wall panels,
     // brass reveals, full-height glazing, coffered ceiling and curated lighting.
-    const brassTrim = new THREE.MeshStandardMaterial({ color: 0xb68b4c, metalness: 0.78, roughness: 0.24 });
+    const brassTrim = new THREE.MeshStandardMaterial({ color: 0xc5a15b, metalness: 0.82, roughness: 0.22 });
     const darkBronze = new THREE.MeshStandardMaterial({ color: 0x30251e, metalness: 0.62, roughness: 0.34 });
-    const linen = new THREE.MeshStandardMaterial({ color: 0xd8cbbb, roughness: 0.94 });
-    const velvet = new THREE.MeshStandardMaterial({ color: 0x68605b, roughness: 0.88 });
+    const linen = new THREE.MeshStandardMaterial({ color: 0xeadfcd, roughness: 0.94 });
+    const velvet = new THREE.MeshStandardMaterial({ color: 0xb9a58b, roughness: 0.9 });
     const foliage = new THREE.MeshStandardMaterial({ color: 0x294a32, roughness: 0.92 });
     const foliageLight = new THREE.MeshStandardMaterial({ color: 0x52734b, roughness: 0.9 });
     const warmEmitter = new THREE.MeshStandardMaterial({ color: 0xffd9a1, emissive: 0xffa64d, emissiveIntensity: 1.4, roughness: 0.35 });
@@ -636,6 +636,52 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       'https://image3d.io/models/files/wooden-display-shelves-01/wooden-display-shelves-01.glb',
       [-1550, 0, -1050],
       Math.PI
+    );
+
+    // Coordinated furnishing pass: every villa zone receives imported, textured GLB furniture.
+    // Sofa 01 is a separately listed CC0 asset; armchairs, tables and shelving retain their
+    // original embedded materials and are reused where the room function calls for them.
+    loadRealFurniture(
+      'Sofa 01 — Main Living Room',
+      'https://image3d.io/models/files/sofa-01/sofa-01.glb',
+      [80, 0, -250],
+      Math.PI
+    );
+    loadRealFurniture(
+      'Sofa 01 — Conversation Lounge',
+      'https://image3d.io/models/files/sofa-01/sofa-01.glb',
+      [-1080, 0, 1180],
+      Math.PI * 0.5
+    );
+    loadRealFurniture(
+      'Modern Arm Chair 01 — Entrance Reception',
+      'https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb',
+      [-1450, 0, -250],
+      Math.PI * 0.5
+    );
+    loadRealFurniture(
+      'Modern Arm Chair 01 — Poolside',
+      'https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb',
+      [1900, 0, -180],
+      -Math.PI * 0.25
+    );
+    loadRealFurniture(
+      'Modern Arm Chair 01 — Outdoor Recreation',
+      'https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb',
+      [1320, 0, -1250],
+      Math.PI * 0.75
+    );
+    loadRealFurniture(
+      'Wooden Table 02 — Garden Side Table',
+      'https://image3d.io/models/files/wooden-table-02/wooden-table-02.glb',
+      [2220, 0, 420],
+      Math.PI * 0.25
+    );
+    loadRealFurniture(
+      'Wooden Display Shelves 01 — Dressing Suite',
+      'https://image3d.io/models/files/wooden-display-shelves-01/wooden-display-shelves-01.glb',
+      [-1450, 0, -1320],
+      Math.PI * 0.5
     );
 
     // Doors

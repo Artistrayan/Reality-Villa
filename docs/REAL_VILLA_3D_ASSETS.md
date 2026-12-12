@@ -1,28 +1,34 @@
-# Reality Villa — Imported 3D Asset Register
+# Reality Villa — Luxury Furniture Asset Register
 
-The browser-based villa scene loads the following original, self-contained GLB files through Three.js GLTFLoader. These are actual 3D meshes with embedded materials, not generated box substitutes.
+## Interior direction
+Modern ultra-luxury with warm cream stone and upholstery, restrained brushed-gold metal, and dark walnut accents. The browser scene uses Three.js GLTFLoader and preserves the imported GLB materials and textures.
 
-All five placements use assets from Poly Haven and are distributed by Image3D under CC0 1.0. The models are loaded at runtime from their published GLB URLs; the source GLB files are not vendored into this repository.
+## Imported GLB furniture
 
-| Asset | Scene placement | Source GLB | License |
+All listed furniture downloads are presented by Image3D as CC0 1.0 assets sourced from Poly Haven. Each GLB is loaded at runtime from its published direct-download URL; the repository does not currently vendor the binary files. The browser preview therefore requires the asset host to remain reachable and permit cross-origin requests.
+
+| Asset | Villa placement | Source | License |
 |---|---|---|---|
-| Modern Arm Chair 01 | Main living room | https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb | CC0 1.0 |
-| Modern Arm Chair 01 | Social lounge | https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb | CC0 1.0 |
-| Wooden Table 02 | Dining area | https://image3d.io/models/files/wooden-table-02/wooden-table-02.glb | CC0 1.0 |
-| Steel Frame Shelves 01 | Social lounge | https://image3d.io/models/files/steel-frame-shelves-01/steel-frame-shelves-01.glb | CC0 1.0 |
-| Wooden Display Shelves 01 | Private suite | https://image3d.io/models/files/wooden-display-shelves-01/wooden-display-shelves-01.glb | CC0 1.0 |
+| Modern Arm Chair 01 | Main living room, entrance reception, social lounge, poolside, outdoor recreation | [Image3D model page](https://image3d.io/models/modern-arm-chair-01/) | CC0 1.0 |
+| Sofa 01 | Main living room and conversation lounge | [Image3D model page](https://image3d.io/models/sofa-01/) | CC0 1.0 |
+| Wooden Table 02 | Kitchen/dining and garden side-table placement | [Image3D model page](https://image3d.io/models/wooden-table-02/) | CC0 1.0 |
+| Steel Frame Shelves 01 | Conversation/social lounge | [Image3D model page](https://image3d.io/models/steel-frame-shelves-01/) | CC0 1.0 |
+| Wooden Display Shelves 01 | Bedroom/private suite and dressing suite | [Image3D model page](https://image3d.io/models/wooden-display-shelves-01/) | CC0 1.0 |
 
-## Runtime behavior
+## Seven-zone furnishing coverage
 
-- GLTFLoader loads the models asynchronously.
-- Imported meshes preserve their authored PBR materials.
-- Shadows are enabled on imported mesh nodes.
-- Imported object bounds are registered with the villa collision/interactable system after successful loading.
-- Existing procedural furniture remains visible as a fallback if a remote asset fails to load.
-- Runtime delivery depends on the asset host remaining reachable and allowing cross-origin GLB requests.
+1. **Entrance & reception:** walnut shelving and imported armchair for a hotel-style arrival.
+2. **Main living room:** imported sofa and armchair, with cream upholstery and warm brass/walnut architectural accents.
+3. **Kitchen & dining:** imported wooden table plus existing kitchen/island fixtures.
+4. **Garden & swimming pool:** imported armchairs and a wooden side table; existing pool/deck scene remains.
+5. **Bedrooms & private suites:** imported display shelving and existing suite furniture.
+6. **Conversation & social lounge:** imported sofa, armchair and steel-frame shelving.
+7. **Outdoor recreation:** imported armchair seating with the existing exterior recreation layout.
 
-## Source and license evidence
+## Runtime and validation notes
 
-Image3D furniture catalog: https://image3d.io/models/furniture/
-
-The catalog identifies these models as Poly Haven assets and records CC0 1.0 source licensing. See the catalog's individual asset entries for creator/source details.
+- GLTFLoader loads each GLB asynchronously and registers successful imports with the scene's proximity interaction/collision list.
+- Existing procedural scene elements remain as fallback scenery if a remote asset fails.
+- Imported models preserve their authored PBR materials; the scene's architectural palette uses cream linen, warm walnut and brushed-gold accents.
+- This change adds the sofa model and additional zone placements. It does **not** make the binary GLBs local/offline assets, and it does not constitute a completed browser/device QA run.
+- Image3D's individual model pages record the source and CC0 1.0 rights. Review the source record before redistributing assets outside this project.
