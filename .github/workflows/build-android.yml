@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_release:
-        description: "Build signed/unsigned release APK and AAB in addition to debug APK"
+        description: "Build release APK and AAB in addition to the debug APK"
         type: boolean
         default: true
   push:
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   android-build:
     name: Test and Build Android Client
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: modules/android-client
@@ -40,11 +40,26 @@ jobs:
       - name: Set up JDK 17 (Temurin)
         uses: actions/setup-java@v4
         with:
-          distribution: "temurin"
+          distribution: temurin
           java-version: "17"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "12266719"
+          accept-android-sdk-licenses: true
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+
+      - name: Verify Android SDK packages
+        run: |
+          set -euo pipefail
+          sdkmanager --list_installed
+          test -d "${ANDROID_HOME}/platforms/android-35"
+          test -d "${ANDROID_HOME}/build-tools/35.0.0"
+          adb version
 
       - name: Set up Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
@@ -56,20 +71,24 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
-            echo "google-services.json loaded from GitHub Secret."
+          set -euo pipefail
+          if [ -n "${GOOGLE_SERVICES_JSON_BASE64}" ]; then
+            printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > app/google-services.json
+            test -s app/google-services.json
+            echo "Firebase configuration loaded from GitHub Secret."
           else
-            echo "::notice::GOOGLE_SERVICES_JSON_BASE64 secret not set; building without google-services plugin."
+            echo "::notice::GOOGLE_SERVICES_JSON_BASE64 is not configured; compile/test will run without Firebase google-services resources."
           fi
 
       - name: Run Android unit tests and build Debug APK
         env:
           ANDROID_API_BASE_URL: ${{ vars.BACKEND_API_URL }}
         run: |
-          gradle --no-daemon testDebugUnitTest assembleDebug
+          set -euo pipefail
+          gradle --no-daemon --stacktrace testDebugUnitTest assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Build and optionally sign Release APK & AAB
+      - name: Build Release APK and AAB
         if: github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs.build_release)
         env:
           ANDROID_API_BASE_URL: ${{ vars.BACKEND_API_URL }}
@@ -78,23 +97,25 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon assembleRelease bundleRelease
+          set -euo pipefail
+          gradle --no-daemon --stacktrace assembleRelease bundleRelease
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           UNSIGNED_AAB="app/build/outputs/bundle/release/app-release.aab"
+          test -s "$UNSIGNED_APK"
+          test -s "$UNSIGNED_AAB"
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
             KEYSTORE_PATH="$RUNNER_TEMP/release-keystore.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            trap 'rm -f "$KEYSTORE_PATH" app/build/outputs/apk/release/app-release-aligned.apk' EXIT
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            test -s "$KEYSTORE_PATH"
             KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
 
-            # Sign Release APK with apksigner (Android SDK build-tools)
-            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
-            ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name zipalign | sort -V | tail -n 1)"
-            if [ -z "$APKSIGNER" ] || [ -z "$ZIPALIGN" ]; then
-              echo "Android build-tools apksigner/zipalign not found under ANDROID_HOME=$ANDROID_HOME"
-              exit 1
-            fi
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)"
+            ZIPALIGN="$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name zipalign -type f | sort -V | tail -n 1)"
+            test -n "$APKSIGNER"
+            test -n "$ZIPALIGN"
 
             "$ZIPALIGN" -p -f 4 "$UNSIGNED_APK" app/build/outputs/apk/release/app-release-aligned.apk
             "$APKSIGNER" sign \
@@ -104,8 +125,8 @@ jobs:
               --key-pass "pass:$KEY_PASS" \
               --out app/build/outputs/apk/release/app-release-signed.apk \
               app/build/outputs/apk/release/app-release-aligned.apk
+            "$APKSIGNER" verify --verbose app/build/outputs/apk/release/app-release-signed.apk
 
-            # Sign Release AAB with jarsigner (JDK 17)
             cp "$UNSIGNED_AAB" app/build/outputs/bundle/release/app-release-signed.aab
             jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
               -keystore "$KEYSTORE_PATH" \
@@ -113,18 +134,17 @@ jobs:
               -keypass "$KEY_PASS" \
               app/build/outputs/bundle/release/app-release-signed.aab \
               "$ANDROID_KEY_ALIAS"
-
-            rm -f "$KEYSTORE_PATH" app/build/outputs/apk/release/app-release-aligned.apk
-            echo "Signed release APK and AAB successfully."
+            jarsigner -verify app/build/outputs/bundle/release/app-release-signed.aab
+            echo "Release APK and AAB signing and verification completed."
           else
-            echo "::notice::Signing secrets not configured; only unsigned release artifacts were produced."
+            echo "::notice::Release signing secrets are incomplete; unsigned release outputs will be uploaded."
           fi
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: reality-villa-android-debug-apk
-          path: modules/android-client/app/build/outputs/apk/debug/*.apk
+          path: modules/android-client/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -136,10 +156,10 @@ jobs:
           path: |
             modules/android-client/app/build/outputs/apk/release/*.apk
             modules/android-client/app/build/outputs/bundle/release/*.aab
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
       - name: Clean sensitive temporary files
         if: always()
         run: |
-          rm -f app/google-services.json
+          rm -f app/google-services.json "$RUNNER_TEMP/release-keystore.jks" app/build/outputs/apk/release/app-release-aligned.apk
