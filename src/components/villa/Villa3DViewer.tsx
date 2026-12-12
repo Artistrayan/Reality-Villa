@@ -29,6 +29,57 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [showZoneMenu, setShowZoneMenu] = useState(false);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const joystickBaseRef = useRef<HTMLDivElement>(null);
+  const joystickKnobRef = useRef<HTMLDivElement>(null);
+  const joystickPointerRef = useRef<number | null>(null);
+
+  const updateJoystick = useCallback((clientX: number, clientY: number) => {
+    const base = joystickBaseRef.current;
+    const knob = joystickKnobRef.current;
+    if (!base || !knob) return;
+    const rect = base.getBoundingClientRect();
+    const radius = Math.min(rect.width, rect.height) * 0.34;
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    const scale = length > radius ? radius / length : 1;
+    const x = dx * scale;
+    const y = dy * scale;
+    stateRef.current.touchMoveDir.set(
+      THREE.MathUtils.clamp(x / radius, -1, 1),
+      THREE.MathUtils.clamp(-y / radius, -1, 1)
+    );
+    knob.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }, []);
+
+  const resetJoystick = useCallback(() => {
+    joystickPointerRef.current = null;
+    stateRef.current.touchMoveDir.set(0, 0);
+    if (joystickKnobRef.current) joystickKnobRef.current.style.transform = 'translate3d(0, 0, 0)';
+  }, []);
+
+  const handleJoystickPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (joystickPointerRef.current !== null) return;
+    joystickPointerRef.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateJoystick(event.clientX, event.clientY);
+  }, [updateJoystick]);
+
+  const handleJoystickPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (joystickPointerRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    updateJoystick(event.clientX, event.clientY);
+  }, [updateJoystick]);
+
+  const handleJoystickPointerEnd = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (joystickPointerRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resetJoystick();
+  }, [resetJoystick]);
 
   const stateRef = useRef({
     pos: new THREE.Vector3(-1240, 0, 0),
@@ -84,8 +135,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     setIsTouchDevice(touchCapable);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0f172a);
-    scene.fog = new THREE.FogExp2(0x0f172a, 0.0008);
+    scene.background = new THREE.Color(0xc8d1d2);
+    scene.fog = new THREE.FogExp2(0xc8d1d2, 0.00022);
 
     const camera = new THREE.PerspectiveCamera(65, container.clientWidth / container.clientHeight, 10, 20000);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -101,10 +152,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    const ambientLight = new THREE.AmbientLight(0xffead5, 0.82);
     scene.add(ambientLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff5e6, 2.2);
+    const sunLight = new THREE.DirectionalLight(0xffe3bd, 2.7);
     sunLight.position.set(2000, 3000, 1500);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 1024;
@@ -123,6 +174,45 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const applianceMat = new THREE.MeshStandardMaterial({ color: 0xd0d4dc, roughness: 0.2, metalness: 0.9 });
     const tvScreenMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.1, emissive: new THREE.Color(0x112244) });
     const mirrorMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.05, metalness: 0.95 });
+
+
+    const makeSurfaceTexture = (base: string, marks: string[], repeatX: number, repeatY: number) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 90; i++) {
+        const y = (i * 47) % 512;
+        const x = (i * 83) % 512;
+        ctx.strokeStyle = marks[i % marks.length];
+        ctx.globalAlpha = 0.10 + ((i * 13) % 20) / 100;
+        ctx.lineWidth = 1 + (i % 3);
+        ctx.beginPath();
+        ctx.moveTo(x - 100, y + ((i % 7) - 3) * 3);
+        ctx.bezierCurveTo(x - 35, y - 16, x + 40, y + 18, x + 130, y + ((i % 5) - 2) * 5);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(repeatX, repeatY);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 4);
+      return texture;
+    };
+
+    const travertineTexture = makeSurfaceTexture('#c9b9a5', ['#f1e8dc', '#9d8b76', '#e3d4c0'], 3, 5);
+    const walnutTexture = makeSurfaceTexture('#3a2418', ['#9a6840', '#170f0b', '#70482d'], 2, 1);
+    const marbleTexture = makeSurfaceTexture('#e8e4de', ['#9b8c7d', '#ffffff', '#b5a99c'], 2, 2);
+    if (travertineTexture) travertineMat.map = travertineTexture;
+    if (walnutTexture) walnutMat.map = walnutTexture;
+    if (marbleTexture) applianceMat.map = marbleTexture;
+    travertineMat.needsUpdate = true;
+    walnutMat.needsUpdate = true;
+    applianceMat.needsUpdate = true;
 
     const villaGroup = new THREE.Group();
     scene.add(villaGroup);
@@ -176,6 +266,134 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     addBox(poolX, -16, poolZ, 700, 6, 750, waterMat, false);
 
     wallBoxesRef.current = wallBoxes;
+
+    // Luxury architectural detailing: layered stone floors, walnut wall panels,
+    // brass reveals, full-height glazing, coffered ceiling and curated lighting.
+    const brassTrim = new THREE.MeshStandardMaterial({ color: 0xb68b4c, metalness: 0.78, roughness: 0.24 });
+    const darkBronze = new THREE.MeshStandardMaterial({ color: 0x30251e, metalness: 0.62, roughness: 0.34 });
+    const linen = new THREE.MeshStandardMaterial({ color: 0xd8cbbb, roughness: 0.94 });
+    const velvet = new THREE.MeshStandardMaterial({ color: 0x68605b, roughness: 0.88 });
+    const foliage = new THREE.MeshStandardMaterial({ color: 0x294a32, roughness: 0.92 });
+    const foliageLight = new THREE.MeshStandardMaterial({ color: 0x52734b, roughness: 0.9 });
+    const warmEmitter = new THREE.MeshStandardMaterial({ color: 0xffd9a1, emissive: 0xffa64d, emissiveIntensity: 1.4, roughness: 0.35 });
+
+    const addCylinder = (x:number,y:number,z:number,rTop:number,rBottom:number,height:number,mat:THREE.Material,segments=20) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBottom,height,segments),mat);
+      mesh.position.set(x,y,z); mesh.castShadow=true; mesh.receiveShadow=true; villaGroup.add(mesh); return mesh;
+    };
+    const addSphere = (x:number,y:number,z:number,sx:number,sy:number,sz:number,mat:THREE.Material) => {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1,16,12),mat);
+      mesh.position.set(x,y,z); mesh.scale.set(sx,sy,sz); mesh.castShadow=true; mesh.receiveShadow=true; villaGroup.add(mesh); return mesh;
+    };
+    const addDetailBox = (x:number,y:number,z:number,w:number,h:number,d:number,mat:THREE.Material) => addBox(x,y,z,w,h,d,mat,false);
+
+    // Recessed ceiling coves and continuous brass shadow gaps.
+    addDetailBox(-400,348,0,1960,5,3000,brassTrim);
+    addDetailBox(-400,356,0,1930,10,2960,plasterMat);
+    for (const x of [-1320,-760,-200,360]) {
+      addDetailBox(x,334,0,12,18,2920,walnutMat);
+    }
+    for (const z of [-1420,-720,0,720,1420]) {
+      addDetailBox(-400,334,z,1940,18,12,walnutMat);
+    }
+
+    // Architectural wall panel rhythm and stone skirting.
+    for (const z of [-1280,-920,-560,-200,160,520,880,1240]) {
+      addDetailBox(-1750,150,z,12,230,260,walnutMat);
+      addDetailBox(-1740,34,z,10,22,280,brassTrim);
+    }
+    for (const x of [-1450,-1050,-650,-250,150,550]) {
+      addDetailBox(x,150,1688,300,230,10,walnutMat);
+      addDetailBox(x,34,1680,300,22,8,brassTrim);
+    }
+
+    // Stone-clad feature wall and linear electric fireplace in the living salon.
+    addDetailBox(520,175,-520,24,300,760,travertineMat);
+    addDetailBox(500,42,-520,38,12,680,darkBronze);
+    addDetailBox(500,82,-520,18,48,560,new THREE.MeshStandardMaterial({color:0x101316,emissive:0xff6a22,emissiveIntensity:0.28}));
+    for(let i=0;i<18;i++){
+      const flame=addSphere(492,95+(i%3)*7,-770+i*29,5,12+(i%4)*3,5,new THREE.MeshBasicMaterial({color:i%2?0xff8a36:0xffc36a}));
+      flame.userData.flickerPhase=i*0.7;
+    }
+
+    // Statement chandelier: brass rings, suspension rods and warm glass globes.
+    for(const radius of [92,138]){
+      const ring=new THREE.Mesh(new THREE.TorusGeometry(radius,3,8,64),brassTrim);
+      ring.rotation.x=Math.PI/2; ring.position.set(80,300,-30); villaGroup.add(ring);
+    }
+    for(let i=0;i<8;i++){
+      const angle=(Math.PI*2*i)/8;
+      addCylinder(80+Math.cos(angle)*112,315,-30+Math.sin(angle)*112,1.8,1.8,48,darkBronze,8);
+      addSphere(80+Math.cos(angle)*112,276,-30+Math.sin(angle)*112,12,16,12,warmEmitter);
+    }
+    const chandelierLight = new THREE.PointLight(0xffd3a0, 115, 900, 2);
+    chandelierLight.position.set(80,260,-30); villaGroup.add(chandelierLight);
+
+    // Floor inlays and large-format stone tile joints.
+    for(let x=-1320;x<=520;x+=460) addDetailBox(x,-0.5,0,2,1,2980,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
+    for(let z=-1320;z<=1320;z+=460) addDetailBox(-400,-0.4,z,1980,1,2,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
+
+    // Layered rugs to soften the lounge and bedroom suites.
+    const rugMat = new THREE.MeshStandardMaterial({color:0x8c8175,roughness:1});
+    const rugBorderMat = new THREE.MeshStandardMaterial({color:0x4a3b30,roughness:1});
+    addDetailBox(90,1,-120,620,3,420,rugBorderMat);
+    addDetailBox(90,3,-120,590,2,390,rugMat);
+    addDetailBox(-1080,1,-1120,520,3,440,rugBorderMat);
+    addDetailBox(-1080,3,-1120,490,2,410,linen);
+
+    // Kitchen island, waterfall stone ends, integrated induction surface and brass pendants.
+    addDetailBox(60,48,1120,430,92,150,marbleTexture ? applianceMat : travertineMat);
+    addDetailBox(60,96,1120,450,8,170,marbleTexture ? applianceMat : travertineMat);
+    addDetailBox(60,103,1120,240,3,72,slateMat);
+    for(const x of [-90,60,210]){
+      const pendant=new THREE.Mesh(new THREE.ConeGeometry(28,38,24),brassTrim);
+      pendant.position.set(x,275,1110); villaGroup.add(pendant);
+      addCylinder(x,320,1110,1.5,1.5,75,darkBronze,8);
+      const glow=new THREE.PointLight(0xffd6a0,18,260,2); glow.position.set(x,250,1110); villaGroup.add(glow);
+    }
+
+    // Exterior luxury landscaping: mature trees, clipped shrubs and warm path bollards.
+    const addTree=(x:number,z:number,height:number) => {
+      addCylinder(x,height*0.34,z,13,19,height*0.68,walnutMat,10);
+      addSphere(x,height*0.76,z,height*0.24,height*0.29,height*0.24,foliage);
+      addSphere(x-22,height*0.68,z+18,height*0.16,height*0.18,height*0.16,foliageLight);
+      addSphere(x+20,height*0.7,z-16,height*0.17,height*0.2,height*0.17,foliage);
+    };
+    for(const [x,z,h] of [[2050,-1250,440],[2500,-950,520],[2450,1050,480],[1950,1420,420],[900,-1550,400],[1000,1450,390]] as number[][]) addTree(x,z,h);
+    for(let i=0;i<18;i++){
+      const x=760+(i%6)*330;
+      const z=-1450+Math.floor(i/6)*260;
+      addSphere(x,42,z,54,38,54,foliage);
+      addSphere(x,65,z,42,38,42,foliageLight);
+    }
+    for(const [x,z] of [[800,-700],[1100,-700],[1800,-700],[2100,-700],[800,900],[1100,900],[1800,900],[2100,900]] as number[][]){
+      addCylinder(x,38,z,9,12,76,darkBronze,12);
+      addSphere(x,78,z,12,5,12,warmEmitter);
+      const bollardLight=new THREE.PointLight(0xffc77d,7,180,2); bollardLight.position.set(x,82,z); villaGroup.add(bollardLight);
+    }
+
+    // Pool coping, deck inlays, sun loungers and a sculptural fire bowl.
+    addDetailBox(poolX,-4,poolZ-430,850,18,24,travertineMat);
+    addDetailBox(poolX,-4,poolZ+430,850,18,24,travertineMat);
+    addDetailBox(poolX-410,-4,poolZ,24,18,840,travertineMat);
+    addDetailBox(poolX+410,-4,poolZ,24,18,840,travertineMat);
+    const loungerMat = new THREE.MeshStandardMaterial({color:0xd9d0c2,roughness:0.9});
+    for(const [x,z] of [[1950,-160],[1950,80],[1950,320]] as number[][]){
+      addDetailBox(x,28,z,105,14,220,darkBronze);
+      addDetailBox(x,48,z-20,100,16,130,loungerMat);
+      addDetailBox(x,78,z+62,100,66,14,loungerMat);
+      for(const legX of [x-42,x+42]) for(const legZ of [z-82,z+82]) addCylinder(legX,12,legZ,3,3,24,darkBronze,8);
+    }
+    addCylinder(2220,22,430,82,92,32,darkBronze,40);
+    addCylinder(2220,40,430,62,70,6,slateMat,40);
+    const fireCore=addSphere(2220,53,430,30,18,30,new THREE.MeshBasicMaterial({color:0xff762e}));
+    const fireGlow=new THREE.PointLight(0xff8a3d,45,380,2); fireGlow.position.set(2220,90,430); villaGroup.add(fireGlow);
+
+    // Pergola over the outdoor recreation lounge.
+    for(const x of [760,1510]) for(const z of [-1450,-900]) addCylinder(x,175,z,12,12,350,darkBronze,12);
+    for(let z=-1450;z<=-900;z+=70) addDetailBox(1135,350,z,790,12,18,walnutMat);
+    addDetailBox(1135,330,-1175,790,8,28,brassTrim);
+
 
     // --- Comprehensive Villa Living Amenities & Interactive Props ---
     const createInteractiveProp = (name: string, category: string, px: number, py: number, pz: number, w: number, h: number, d: number, mat: THREE.Material, actionMessage: string) => {
@@ -386,7 +604,26 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           const dist = new THREE.Vector3(prop.pos[0], stateRef.current.pos.y, prop.pos[2]).distanceTo(stateRef.current.pos);
           if (dist < 320) {
             prop.isActivated = !prop.isActivated;
-            showFeedback(`[${prop.category}] ${prop.name}: ${prop.actionMessage}`);
+            prop.mesh.traverse((node) => {
+              if (!(node instanceof THREE.Mesh)) return;
+              const materials = Array.isArray(node.material) ? node.material : [node.material];
+              for (const material of materials) {
+                if (material instanceof THREE.MeshStandardMaterial) {
+                  if (prop.name.includes('Television')) {
+                    material.emissive.setHex(prop.isActivated ? 0x244b78 : 0x050505);
+                    material.emissiveIntensity = prop.isActivated ? 1.8 : 0.15;
+                  } else if (prop.category === 'Lighting') {
+                    material.emissive.setHex(prop.isActivated ? 0xffbd66 : 0x000000);
+                    material.emissiveIntensity = prop.isActivated ? 1.2 : 0;
+                  } else {
+                    material.emissive.setHex(prop.isActivated ? 0x6d4a20 : 0x000000);
+                    material.emissiveIntensity = prop.isActivated ? 0.32 : 0;
+                  }
+                }
+              }
+            });
+            if (prop.name.includes('Treadmill')) prop.mesh.userData.running = prop.isActivated;
+            showFeedback(`[${prop.category}] ${prop.name}: ${prop.isActivated ? 'Activated' : 'Deactivated'} · ${prop.actionMessage}`);
           }
         });
       }
@@ -431,9 +668,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     // Android multi-touch controls. One pointer on the left half moves;
     // one pointer on the right half rotates the camera. Pinch gestures are disabled on this canvas.
     const canvas = renderer.domElement;
-    let movePointerId: number | null = null;
     let lookPointerId: number | null = null;
-    let moveOrigin = { x: 0, y: 0 };
     let lookLast = { x: 0, y: 0 };
 
     const handlePointerDown = (event: PointerEvent) => {
@@ -442,15 +677,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       setIsTouchDevice(true);
       const rect = canvas.getBoundingClientRect();
       const localX = event.clientX - rect.left;
-
-      if (localX < rect.width * 0.5 && movePointerId === null) {
-        movePointerId = event.pointerId;
-        moveOrigin = { x: event.clientX, y: event.clientY };
-      } else if (localX >= rect.width * 0.5 && lookPointerId === null) {
+      // The visible joystick owns all movement. Touching the right side only rotates the view.
+      if (localX >= rect.width * 0.42 && lookPointerId === null) {
         lookPointerId = event.pointerId;
         lookLast = { x: event.clientX, y: event.clientY };
       } else {
-        // Additional fingers are deliberately ignored; they must not trigger browser pinch zoom.
         return;
       }
 
@@ -466,17 +697,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (event.pointerId !== movePointerId && event.pointerId !== lookPointerId) return;
       event.preventDefault();
 
-      if (event.pointerId === movePointerId) {
-        const dx = event.clientX - moveOrigin.x;
-        const dy = event.clientY - moveOrigin.y;
-        const maxRadius = 64;
-        const length = Math.hypot(dx, dy);
-        const factor = length > maxRadius ? maxRadius / length : 1;
-        stateRef.current.touchMoveDir.set(
-          THREE.MathUtils.clamp((dx * factor) / maxRadius, -1, 1),
-          THREE.MathUtils.clamp((-dy * factor) / maxRadius, -1, 1)
-        );
-      } else if (event.pointerId === lookPointerId) {
+      if (event.pointerId === lookPointerId) {
         const dx = event.clientX - lookLast.x;
         const dy = event.clientY - lookLast.y;
         lookLast = { x: event.clientX, y: event.clientY };
@@ -489,10 +710,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
 
     const releaseTouchPointer = (event: PointerEvent) => {
-      if (event.pointerId === movePointerId) {
-        movePointerId = null;
-        stateRef.current.touchMoveDir.set(0, 0);
-      }
       if (event.pointerId === lookPointerId) {
         lookPointerId = null;
       }
@@ -532,7 +749,22 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.1);
+      const elapsed = clock.elapsedTime;
       const st = stateRef.current;
+      fireGlow.intensity = 38 + Math.sin(elapsed * 5.2) * 8;
+      fireCore.scale.y = 0.8 + Math.sin(elapsed * 6.5) * 0.18;
+      chandelierLight.intensity = st.isNight ? 145 : 65;
+      villaGroup.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.userData.flickerPhase !== undefined) {
+          const pulse = 0.82 + Math.sin(elapsed * 7 + node.userData.flickerPhase) * 0.18;
+          node.scale.y = pulse;
+        }
+      });
+      for (const prop of propsRef.current) {
+        if (prop.name.includes('Treadmill') && prop.isActivated) {
+          prop.mesh.rotation.y = Math.sin(elapsed * 10) * 0.012;
+        }
+      }
       const speed = (st.keys.shift ? 650 : 350) * dt;
 
       const forward = new THREE.Vector3(Math.sin(st.yaw), 0, Math.cos(st.yaw));
@@ -545,6 +777,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (st.keys.a) moveDir.sub(right);
 
       if (st.touchMoveDir.lengthSq() > 0) {
+        // Four-direction virtual joystick: forward/back and left/right only.
         moveDir.addScaledVector(forward, st.touchMoveDir.y);
         moveDir.addScaledVector(right, st.touchMoveDir.x);
       }
@@ -590,7 +823,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           ambientLight.intensity = 0.25;
           sunLight.intensity = 0.4;
         } else {
-          scene.background.setHex(0x0f172a);
+          scene.background.setHex(0xc8d1d2);
           ambientLight.intensity = 0.6;
           sunLight.intensity = 2.2;
         }
@@ -806,13 +1039,29 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           </div>
         )}
 
-        <div className="absolute inset-0 pointer-events-none md:hidden flex justify-between z-5 opacity-25">
-          <div className="w-1/2 border-r border-dashed border-white/40 flex items-center justify-center text-xs text-white font-mono">
-            [Left Touch Pad: Move]
+        <div className="absolute bottom-7 left-5 z-30 md:hidden select-none" style={{touchAction:'none'}}>
+          <div className="mb-2 ml-1 text-[10px] font-semibold tracking-[0.22em] uppercase text-white/75 drop-shadow">Move</div>
+          <div
+            ref={joystickBaseRef}
+            onPointerDown={handleJoystickPointerDown}
+            onPointerMove={handleJoystickPointerMove}
+            onPointerUp={handleJoystickPointerEnd}
+            onPointerCancel={handleJoystickPointerEnd}
+            onLostPointerCapture={handleJoystickPointerEnd}
+            className="relative w-[142px] h-[142px] rounded-full border border-white/35 bg-slate-950/35 shadow-[inset_0_3px_18px_rgba(0,0,0,.65),0_8px_30px_rgba(0,0,0,.35)] backdrop-blur-md flex items-center justify-center"
+            style={{touchAction:'none'}}
+            aria-label="Movement joystick"
+          >
+            <div className="absolute inset-[18px] rounded-full border border-white/15" />
+            <div className="absolute top-2 text-white/70 text-[10px]">▲</div>
+            <div className="absolute bottom-2 text-white/70 text-[10px]">▼</div>
+            <div className="absolute left-2 text-white/70 text-[10px]">◀</div>
+            <div className="absolute right-2 text-white/70 text-[10px]">▶</div>
+            <div ref={joystickKnobRef} className="w-[54px] h-[54px] rounded-full border border-amber-100/70 bg-gradient-to-br from-amber-300/90 to-amber-700/90 shadow-[0_5px_18px_rgba(0,0,0,.55),inset_0_2px_5px_rgba(255,255,255,.55)] pointer-events-none" />
           </div>
-          <div className="w-1/2 flex items-center justify-center text-xs text-white font-mono">
-            [Right Touch: Look Around]
-          </div>
+        </div>
+        <div className="absolute bottom-9 right-5 z-20 md:hidden pointer-events-none">
+          <div className="rounded-full border border-white/20 bg-slate-950/35 px-3 py-2 text-[10px] text-white/75 backdrop-blur-md">Swipe to look</div>
         </div>
 
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
@@ -823,7 +1072,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           )}
           <div className="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 text-amber-300 px-4 py-2 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2">
             <Footprints className="w-3.5 h-3.5" />
-            <span>{isTouchDevice ? 'Left touch: move · Right touch: look · Pinch zoom disabled' : '[E] Use Appliance/TV/Gym/Makeup · WASD Move · 360° Mouse Look'}</span>
+            <span>{isTouchDevice ? 'Joystick: forward · back · left · right  |  Swipe right side: look  |  USE: interact' : '[E] Interact · WASD Move · Mouse Look · Shift Run · V Camera'}</span>
           </div>
         </div>
 
