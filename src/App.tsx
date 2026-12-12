@@ -2,16 +2,16 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Activity,
-  FileCode2,
-  KeyRound,
-  LayoutGrid,
+  Calendar,
+  Compass,
+  Eye,
+  Home,
+  Menu,
   Moon,
-  RefreshCw,
-  Server,
-  Settings,
-  ShieldCheck,
   Sun,
-  Users,
+  UserCheck,
+  UserCog,
+  X,
 } from 'lucide-react';
 import type { PublicBrandConfig } from '../core/src/config/platform-config.ts';
 import type { DispatchedEventRecord } from '../core/src/events/event-bus.ts';
@@ -25,22 +25,48 @@ import {
   type ServiceRegistration,
   type UserPublicProfile,
 } from '../shared/types/core.ts';
-import { ProductShowcase } from './components/ds/ProductShowcase.tsx';
+import type { SeasonRecord } from '../shared/types/seasons.ts';
+import { VillaZoneId, type PublicVillaOverview } from '../shared/types/world.ts';
+import { CoreOperationsConsole } from './components/console/CoreOperationsConsole.tsx';
+import { DevelopmentStatusPanel } from './components/villa/DevelopmentStatusPanel.tsx';
+import { MainEntranceView, type ProductScreenKey } from './components/villa/MainEntranceView.tsx';
+import { ParticipantExperienceView } from './components/villa/ParticipantExperienceView.tsx';
+import { RegistrationAdmissionView } from './components/villa/RegistrationAdmissionView.tsx';
+import { SeasonManagementView } from './components/villa/SeasonManagementView.tsx';
+import { SpectatorExperienceView } from './components/villa/SpectatorExperienceView.tsx';
+import { UserAccountView } from './components/villa/UserAccountView.tsx';
+import { VillaWorldView } from './components/villa/VillaWorldView.tsx';
 import { coreApiClient, type IdentityMePayload } from './lib/core-api-client.ts';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
+import { productApiClient } from './lib/product-api-client.ts';
 
-type ConsoleSection = 'showcase' | 'overview' | 'config' | 'identity' | 'services' | 'audit';
+const TOP_NAV_ITEMS: { id: ProductScreenKey; label: string }[] = [
+  { id: 'entrance', label: 'Entrance' },
+  { id: 'world', label: 'Villa World' },
+  { id: 'participant', label: 'Participant' },
+  { id: 'spectator', label: 'Spectator' },
+  { id: 'season', label: 'Season' },
+  { id: 'apply', label: 'Apply' },
+  { id: 'console', label: 'Console' },
+];
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [activeSection, setActiveSection] = useState<ConsoleSection>('showcase');
+  const [activeScreen, setActiveScreen] = useState<ProductScreenKey>('entrance');
+  const [selectedZoneId, setSelectedZoneId] = useState<VillaZoneId>(VillaZoneId.LIVING_LOUNGE);
+  const [showDevStatus, setShowDevStatus] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Public product & core state
   const [publicConfig, setPublicConfig] = useState<PublicBrandConfig | null>(null);
   const [healthReport, setHealthReport] = useState<HealthProbeReport | null>(null);
   const [openApiPaths, setOpenApiPaths] = useState<string[]>([]);
+  const [publicOverview, setPublicOverview] = useState<PublicVillaOverview | null>(null);
+  const [publicSeasons, setPublicSeasons] = useState<SeasonRecord[]>([]);
 
+  // Authenticated Core + Product state
   const [identityData, setIdentityData] = useState<IdentityMePayload | null>(null);
   const [settings, setSettings] = useState<PlatformSettings | null>(null);
   const [usersList, setUsersList] = useState<UserPublicProfile[]>([]);
@@ -56,6 +82,7 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
+  // Core Console form states
   const [displayNameInput, setDisplayNameInput] = useState('');
   const [brandNameInput, setBrandNameInput] = useState('');
   const [brandSlugInput, setBrandSlugInput] = useState('');
@@ -91,21 +118,33 @@ export default function App() {
     else root.classList.remove('dark');
   }, [darkMode]);
 
+  const navigateTo = useCallback((screen: ProductScreenKey) => {
+    setActiveScreen(screen);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
   const loadPublicBootstrap = useCallback(async () => {
     setLoadingPublic(true);
     try {
-      const [cfg, health, spec] = await Promise.all([
+      const [cfg, health, spec, worldOverview, seasonsList] = await Promise.all([
         coreApiClient.getPublicConfig(),
         coreApiClient.getHealth(),
         coreApiClient.getOpenApiSpec(),
+        productApiClient.getPublicWorldOverview(),
+        productApiClient.getPublicSeasons(),
       ]);
       setPublicConfig(cfg);
       setHealthReport(health);
       const pathsObj = (spec['paths'] as Record<string, unknown> | undefined) || {};
       setOpenApiPaths(Object.keys(pathsObj));
-      document.title = `${cfg.brandName} — Core Platform`;
+      setPublicOverview(worldOverview);
+      setPublicSeasons(seasonsList);
+      document.title = `${cfg.brandName}`;
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Failed to reach Core Platform API.');
+      setErrorMessage(err instanceof Error ? err.message : 'Failed to reach Reality Villa API.');
     } finally {
       setLoadingPublic(false);
     }
@@ -121,10 +160,11 @@ export default function App() {
 
       const hasPermission = (p: PermissionScope) => me.permissions.includes(p);
 
-      const [cfg, matrix, auditRes] = await Promise.all([
+      const [cfg, matrix, auditRes, seasonsList] = await Promise.all([
         coreApiClient.getPlatformSettings(),
         coreApiClient.getRbacMatrix(),
         coreApiClient.listAuditEvents(),
+        productApiClient.listSeasons().catch(() => [] as SeasonRecord[]),
       ]);
 
       setSettings(cfg);
@@ -139,7 +179,10 @@ export default function App() {
         environment: cfg.environment,
         apiVersion: cfg.apiVersion,
       });
-      document.title = `${cfg.brandName} — Core Platform`;
+      if (seasonsList.length > 0) {
+        setPublicSeasons(seasonsList);
+      }
+      document.title = `${cfg.brandName}`;
 
       setRbacMatrix(matrix);
       setAuditEvents(auditRes.events);
@@ -248,7 +291,7 @@ export default function App() {
         environment: updated.environment,
         apiVersion: updated.apiVersion,
       });
-      document.title = `${updated.brandName} — Core Platform`;
+      document.title = `${updated.brandName}`;
       setFeedbackMessage(`Global configuration saved for "${updated.brandName}".`);
       await loadAuthenticatedWorkspace();
     } catch (err) {
@@ -351,66 +394,88 @@ export default function App() {
 
   const brandDisplay = publicConfig?.brandName || 'Reality Villa';
   const brandSlug = publicConfig?.brandSlug || 'reality-villa';
-  const canWriteConfig = Boolean(
-    identityData?.permissions.includes(PermissionScope.PLATFORM_CONFIG_WRITE),
-  );
-  const canAssignRoles = Boolean(
-    identityData?.permissions.includes(PermissionScope.IDENTITY_ROLE_ASSIGN),
-  );
-  const canWriteServices = Boolean(
-    identityData?.permissions.includes(PermissionScope.SERVICE_REGISTRY_WRITE),
-  );
-  const canProbeServices = Boolean(
-    identityData?.permissions.includes(PermissionScope.SERVICE_HEALTH_PROBE),
-  );
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
-      {/* Three-Zone Top Bar Contract */}
-      <header className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-6 py-3.5 flex items-center justify-between gap-8 sticky top-0 z-20">
+      {/* Three-Zone Responsive Top Bar */}
+      <header className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-30">
+        {/* Left: Brand */}
         <a
-          href="#showcase"
+          href="#entrance"
           onClick={(e) => {
             e.preventDefault();
-            setActiveSection('showcase');
+            navigateTo('entrance');
           }}
-          className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
+          className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
         >
           {brandDisplay}
         </a>
 
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-          {(
-            [
-              ['showcase', 'Product & Design'],
-              ['overview', 'Core Health'],
-              ['config', 'Brand Config'],
-              ['identity', 'Identity'],
-              ['services', 'Services'],
-            ] as const
-          ).map(([id, label]) => (
+        {/* Center: Clean Text Screen Navigation (No Pill Borders) */}
+        <nav
+          aria-label="Primary sections"
+          className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-slate-300"
+        >
+          {TOP_NAV_ITEMS.map((item) => (
             <button
-              key={id}
+              key={item.id}
               type="button"
-              onClick={() => setActiveSection(id)}
+              onClick={() => navigateTo(item.id)}
               className={`whitespace-nowrap shrink-0 transition-colors py-1 border-b-2 ${
-                activeSection === id
-                  ? 'text-slate-900 dark:text-white border-slate-900 dark:border-white'
+                activeScreen === item.id
+                  ? 'text-slate-900 dark:text-white border-amber-600 dark:border-amber-400 font-semibold'
                   : 'border-transparent hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              {label}
+              {item.label}
             </button>
           ))}
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Right: Utilities & Auth */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowDevStatus((prev) => !prev)}
+            className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
+              showDevStatus
+                ? 'bg-amber-600 text-white border-amber-500'
+                : 'text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Status</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigateTo('account')}
+            aria-label="User Account & Privacy"
+            className={`min-h-[38px] px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors inline-flex items-center gap-1.5 ${
+              activeScreen === 'account'
+                ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 border-slate-900 dark:border-slate-100'
+                : 'text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <UserCog className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Account</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setDarkMode((d) => !d)}
+            aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+            className="min-h-[38px] px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          </button>
+
           {firebaseUser ? (
             <button
               type="button"
               onClick={handleSignOut}
               disabled={actionBusy}
-              className="px-4 py-2 text-xs font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="min-h-[38px] px-3.5 py-1.5 text-xs font-medium text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
             >
               Sign out
             </button>
@@ -419,891 +484,285 @@ export default function App() {
               type="button"
               onClick={handleSignIn}
               disabled={actionBusy || !authReady}
-              className="px-4 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+              className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white whitespace-nowrap disabled:opacity-50"
             >
-              Sign in with Google
+              Sign in
             </button>
           )}
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col md:flex-row max-w-[1440px] w-full mx-auto">
-        {/* Sidebar Navigation */}
-        <aside className="w-full md:w-64 bg-white dark:bg-slate-900 border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-1 shrink-0">
-          <div className="px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-            Workspace Navigation
+      {/* Main Content Container */}
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-10 space-y-6">
+        {isOffline && (
+          <div
+            role="alert"
+            className="bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 rounded-xl px-4 py-3 text-xs sm:text-sm"
+          >
+            Offline mode detected: network connection unavailable. Write actions are disabled until
+            connectivity returns.
           </div>
-          {(
-            [
-              { id: 'showcase', label: 'Product & Design System', icon: LayoutGrid },
-              { id: 'overview', label: 'Overview & Health', icon: Activity },
-              { id: 'config', label: 'Brand & Global Config', icon: Settings },
-              { id: 'identity', label: 'Identity & RBAC', icon: Users },
-              { id: 'services', label: 'Service Registry', icon: Server },
-              { id: 'audit', label: 'Audit & Contracts', icon: FileCode2 },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveSection(id)}
-              className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors text-left ${
-                activeSection === id
-                  ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">{label}</span>
-            </button>
-          ))}
+        )}
 
-          <div className="mt-auto pt-6 border-t border-slate-200 dark:border-slate-800 px-3 space-y-3">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-900 dark:text-red-200 rounded-xl px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-4"
+          >
+            <span>{errorMessage}</span>
             <button
               type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              onClick={() => setErrorMessage(null)}
+              className="text-xs font-medium underline shrink-0"
             >
-              <span>{darkMode ? 'Dark Theme Active' : 'Light Theme Active'}</span>
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              Dismiss
             </button>
-
-            <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <div>
-                Environment:{' '}
-                <span className="font-mono text-slate-800 dark:text-slate-200">
-                  {publicConfig?.environment ?? 'development'}
-                </span>
-              </div>
-              <div>
-                API Version:{' '}
-                <span className="font-mono text-slate-800 dark:text-slate-200">
-                  {publicConfig?.apiVersion ?? '1.0.0'}
-                </span>
-              </div>
-              <div>
-                Slug:{' '}
-                <span className="font-mono text-slate-800 dark:text-slate-200">{brandSlug}</span>
-              </div>
-            </div>
           </div>
-        </aside>
+        )}
 
-        {/* Main Workspace */}
-        <main className="flex-1 p-6 md:p-8 space-y-6 min-w-0">
-          {isOffline && (
-            <div
-              role="alert"
-              className="bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
+        {feedbackMessage && (
+          <div
+            role="status"
+            className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200 rounded-xl px-4 py-3 text-xs sm:text-sm flex items-center justify-between gap-4"
+          >
+            <span>{feedbackMessage}</span>
+            <button
+              type="button"
+              onClick={() => setFeedbackMessage(null)}
+              className="text-xs font-medium underline shrink-0"
             >
-              <span>
-                Offline mode detected: network connection unavailable. Write operations are disabled
-                until connectivity returns.
-              </span>
-            </div>
-          )}
+              Dismiss
+            </button>
+          </div>
+        )}
 
-          {errorMessage && (
-            <div
-              role="alert"
-              className="bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-900 text-red-900 dark:text-red-200 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
+        {showDevStatus && <DevelopmentStatusPanel onClose={() => setShowDevStatus(false)} />}
+
+        {activeScreen === 'entrance' && (
+          <MainEntranceView
+            brandName={brandDisplay}
+            isSignedIn={Boolean(firebaseUser)}
+            userRole={identityData?.actor.role}
+            publicOverview={publicOverview}
+            publicSeasons={publicSeasons}
+            onNavigate={navigateTo}
+            onSignIn={() => void handleSignIn()}
+          />
+        )}
+
+        {activeScreen === 'world' && (
+          <VillaWorldView
+            overview={publicOverview}
+            selectedZoneId={selectedZoneId}
+            onSelectZone={setSelectedZoneId}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {activeScreen === 'participant' && (
+          <ParticipantExperienceView
+            isSignedIn={Boolean(firebaseUser)}
+            identityData={identityData}
+            zones={publicOverview?.zones ?? []}
+            seasons={publicSeasons}
+            onSignIn={() => void handleSignIn()}
+            onNavigate={navigateTo}
+            onStatusMessage={(msg) => setFeedbackMessage(msg)}
+            onErrorMessage={(msg) => setErrorMessage(msg)}
+          />
+        )}
+
+        {activeScreen === 'spectator' && (
+          <SpectatorExperienceView
+            isSignedIn={Boolean(firebaseUser)}
+            overview={publicOverview}
+            selectedZoneId={selectedZoneId}
+            onSelectZone={setSelectedZoneId}
+            onSignIn={() => void handleSignIn()}
+            onNavigate={navigateTo}
+            onErrorMessage={(msg) => setErrorMessage(msg)}
+          />
+        )}
+
+        {activeScreen === 'season' && (
+          <SeasonManagementView
+            isSignedIn={Boolean(firebaseUser)}
+            identityData={identityData}
+            publicSeasons={publicSeasons}
+            onSeasonsUpdated={setPublicSeasons}
+            onSignIn={() => void handleSignIn()}
+            onNavigate={navigateTo}
+            onStatusMessage={(msg) => setFeedbackMessage(msg)}
+            onErrorMessage={(msg) => setErrorMessage(msg)}
+          />
+        )}
+
+        {activeScreen === 'apply' && (
+          <RegistrationAdmissionView
+            isSignedIn={Boolean(firebaseUser)}
+            identityData={identityData}
+            seasons={publicSeasons}
+            onSignIn={() => void handleSignIn()}
+            onStatusMessage={(msg) => setFeedbackMessage(msg)}
+            onErrorMessage={(msg) => setErrorMessage(msg)}
+          />
+        )}
+
+        {activeScreen === 'account' && (
+          <UserAccountView
+            isSignedIn={Boolean(firebaseUser)}
+            identityData={identityData}
+            onSignIn={() => void handleSignIn()}
+            onRefreshIdentity={loadAuthenticatedWorkspace}
+            onStatusMessage={(msg) => setFeedbackMessage(msg)}
+            onErrorMessage={(msg) => setErrorMessage(msg)}
+          />
+        )}
+
+        {activeScreen === 'console' && (
+          <CoreOperationsConsole
+            brandDisplay={brandDisplay}
+            brandSlug={brandSlug}
+            isSignedIn={Boolean(firebaseUser)}
+            loadingPublic={loadingPublic}
+            loadingAuthData={loadingAuthData}
+            actionBusy={actionBusy}
+            publicConfig={publicConfig}
+            healthReport={healthReport}
+            openApiPaths={openApiPaths}
+            identityData={identityData}
+            settings={settings}
+            usersList={usersList}
+            rbacMatrix={rbacMatrix}
+            services={services}
+            auditEvents={auditEvents}
+            busDispatches={busDispatches}
+            eventBusMode={eventBusMode}
+            displayNameInput={displayNameInput}
+            setDisplayNameInput={setDisplayNameInput}
+            brandNameInput={brandNameInput}
+            setBrandNameInput={setBrandNameInput}
+            brandSlugInput={brandSlugInput}
+            setBrandSlugInput={setBrandSlugInput}
+            localeInput={localeInput}
+            setLocaleInput={setLocaleInput}
+            maintenanceInput={maintenanceInput}
+            setMaintenanceInput={setMaintenanceInput}
+            allowedModulesInput={allowedModulesInput}
+            setAllowedModulesInput={setAllowedModulesInput}
+            svcIdInput={svcIdInput}
+            setSvcIdInput={setSvcIdInput}
+            svcModuleInput={svcModuleInput}
+            setSvcModuleInput={setSvcModuleInput}
+            svcVersionInput={svcVersionInput}
+            setSvcVersionInput={setSvcVersionInput}
+            svcUrlInput={svcUrlInput}
+            setSvcUrlInput={setSvcUrlInput}
+            svcHealthPathInput={svcHealthPathInput}
+            setSvcHealthPathInput={setSvcHealthPathInput}
+            svcCapsInput={svcCapsInput}
+            setSvcCapsInput={setSvcCapsInput}
+            onSignIn={() => void handleSignIn()}
+            onRefreshHealth={() => {
+              void loadPublicBootstrap();
+              if (firebaseUser) void loadAuthenticatedWorkspace();
+            }}
+            onSaveDisplayName={(e) => void handleSaveDisplayName(e)}
+            onSavePlatformSettings={(e) => void handleSavePlatformSettings(e)}
+            onAssignRole={(uid, role, status) => void handleAssignRole(uid, role, status)}
+            onRegisterService={(e) => void handleRegisterService(e)}
+            onRegisterSelfCore={() => void handleRegisterSelfCore()}
+            onProbeService={(svcId) => void handleProbeService(svcId)}
+          />
+        )}
+      </main>
+
+      {/* Mobile "More" Drawer Sheet */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden fixed inset-x-0 bottom-16 z-40 mx-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl p-3 shadow-xl space-y-1.5">
+          <div className="flex items-center justify-between px-2 py-1 text-xs font-mono text-slate-500">
+            <span>All Platform Screens</span>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close mobile menu"
+              className="p-1"
             >
-              <span>{errorMessage}</span>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { id: 'season', label: 'Season & Voting', icon: Calendar },
+                { id: 'apply', label: 'Apply / Admission', icon: UserCheck },
+                { id: 'account', label: 'Account & Privacy', icon: UserCog },
+                { id: 'console', label: 'Core Console', icon: Activity },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => (
               <button
+                key={id}
                 type="button"
-                onClick={() => setErrorMessage(null)}
-                className="text-xs font-medium underline shrink-0"
+                onClick={() => navigateTo(id)}
+                className={`min-h-[44px] px-3 py-2 text-xs font-medium rounded-xl border flex items-center gap-2 ${
+                  activeScreen === id
+                    ? 'bg-amber-600 text-white border-amber-500'
+                    : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-800'
+                }`}
               >
-                Dismiss
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{label}</span>
               </button>
-            </div>
-          )}
+            ))}
+          </div>
+        </div>
+      )}
 
-          {feedbackMessage && (
-            <div
-              role="status"
-              className="bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-emerald-900 dark:text-emerald-200 rounded-lg px-4 py-3 text-sm flex items-center justify-between gap-4"
-            >
-              <span>{feedbackMessage}</span>
-              <button
-                type="button"
-                onClick={() => setFeedbackMessage(null)}
-                className="text-xs font-medium underline shrink-0"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
+      {/* Mobile Android Thumb-Reach Bottom Bar (<= 15% Viewport Height, >= 44px Hitboxes) */}
+      <nav
+        aria-label="Mobile quick navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 px-1 py-1"
+      >
+        {(
+          [
+            { id: 'entrance', label: 'Entrance', icon: Home },
+            { id: 'world', label: 'World', icon: Compass },
+            { id: 'participant', label: 'Villa', icon: UserCheck },
+            { id: 'spectator', label: 'Watch', icon: Eye },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => navigateTo(id)}
+            className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium rounded-lg ${
+              activeScreen === id
+                ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            <span>{label}</span>
+          </button>
+        ))}
 
-          {activeSection === 'showcase' && (
-            <ProductShowcase
-              brandName={brandDisplay}
-              brandSlug={brandSlug}
-              isSignedIn={Boolean(firebaseUser)}
-              onSignIn={() => void handleSignIn()}
-              onOpenCoreConsole={() => setActiveSection('overview')}
-            />
-          )}
-
-          {/* Section: Overview & Health */}
-          {activeSection === 'overview' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-50">
-                    Platform Readiness &amp; Identity Status
-                  </h2>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    Live backend runtime probes and verified session attributes.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void loadPublicBootstrap();
-                    if (firebaseUser) void loadAuthenticatedWorkspace();
-                  }}
-                  disabled={loadingPublic || loadingAuthData}
-                  className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-2"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Run Health Check</span>
-                </button>
-              </div>
-
-              {/* KPI Strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">System Health</div>
-                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 capitalize">
-                    {healthReport ? healthReport.status : 'Checking...'}
-                  </div>
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    Uptime {healthReport?.uptimeSeconds ?? 0}s
-                  </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Configurable Brand
-                  </div>
-                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 truncate">
-                    {brandDisplay}
-                  </div>
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    {brandSlug}
-                  </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Active Role</div>
-                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 font-mono">
-                    {identityData?.actor.role ?? 'Unauthenticated'}
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {identityData
-                      ? `${identityData.permissions.length} permissions`
-                      : 'Sign in required'}
-                  </div>
-                </div>
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Registered Services
-                  </div>
-                  <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 font-mono">
-                    {firebaseUser ? services.length : '—'}
-                  </div>
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    {openApiPaths.length} v1 endpoints
-                  </div>
-                </div>
-              </div>
-
-              {/* Dependency Health Checks Table */}
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
-                    Dependency Readiness Probes
-                  </h3>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    {healthReport?.timestamp ?? ''}
-                  </span>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                      <tr>
-                        <th className="px-5 py-3 font-medium">Check ID</th>
-                        <th className="px-5 py-3 font-medium">Status</th>
-                        <th className="px-5 py-3 font-medium text-right">Latency</th>
-                        <th className="px-5 py-3 font-medium">Diagnostic</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {(healthReport?.checks ?? []).map((chk) => (
-                        <tr key={chk.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                          <td className="px-5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100">
-                            {chk.id}
-                          </td>
-                          <td className="px-5 py-3">
-                            <span
-                              className={`text-xs font-medium ${
-                                chk.status === 'pass'
-                                  ? 'text-emerald-700 dark:text-emerald-400'
-                                  : 'text-red-700 dark:text-red-400'
-                              }`}
-                            >
-                              {chk.status === 'pass' ? 'Pass — Nominal' : 'Fail — Degraded'}
-                            </span>
-                          </td>
-                          <td className="px-5 py-3 font-mono text-xs text-slate-700 dark:text-slate-300 text-right">
-                            {chk.latencyMs}ms
-                          </td>
-                          <td className="px-5 py-3 text-xs text-slate-600 dark:text-slate-400">
-                            {chk.message}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {identityData && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-                  <div>
-                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                      Verified Operator Profile
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
-                      UID: {identityData.actor.uid} · Email: {identityData.actor.email}
-                    </p>
-                  </div>
-                  <form onSubmit={handleSaveDisplayName} className="flex flex-wrap items-end gap-4">
-                    <div className="flex-1 min-w-[240px] space-y-1.5">
-                      <label
-                        htmlFor="displayName"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Display Name
-                      </label>
-                      <input
-                        id="displayName"
-                        type="text"
-                        value={displayNameInput}
-                        onChange={(e) => setDisplayNameInput(e.target.value)}
-                        maxLength={80}
-                        required
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900 dark:focus:ring-slate-400"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={actionBusy}
-                      className="px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
-                    >
-                      Save Display Name
-                    </button>
-                  </form>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Section: Brand & Global Config */}
-          {activeSection === 'config' && (
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">
-              <div>
-                <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-50">
-                  Global Platform Configuration
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Replace the temporary project name across Core APIs and Product UI without source
-                  code refactoring.
-                </p>
-              </div>
-
-              {!firebaseUser ? (
-                <p className="text-sm text-slate-600 dark:text-slate-400">
-                  Sign in with an administrator account to inspect and modify persisted global
-                  settings.
-                </p>
-              ) : (
-                <form onSubmit={handleSavePlatformSettings} className="space-y-5 max-w-2xl">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="brandName"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Platform Brand Name
-                      </label>
-                      <input
-                        id="brandName"
-                        type="text"
-                        value={brandNameInput}
-                        onChange={(e) => setBrandNameInput(e.target.value)}
-                        minLength={2}
-                        maxLength={80}
-                        disabled={!canWriteConfig || actionBusy}
-                        required
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="brandSlug"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Brand Slug (URL-safe)
-                      </label>
-                      <input
-                        id="brandSlug"
-                        type="text"
-                        value={brandSlugInput}
-                        onChange={(e) => setBrandSlugInput(e.target.value)}
-                        minLength={2}
-                        maxLength={64}
-                        pattern="^[a-z0-9]+(-[a-z0-9]+)*$"
-                        disabled={!canWriteConfig || actionBusy}
-                        required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="defaultLocale"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Default Locale
-                      </label>
-                      <select
-                        id="defaultLocale"
-                        value={localeInput}
-                        onChange={(e) => setLocaleInput(e.target.value as 'fa' | 'en')}
-                        disabled={!canWriteConfig || actionBusy}
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
-                      >
-                        <option value="fa">Persian (fa)</option>
-                        <option value="en">English (en)</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="allowedModules"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Enabled Module IDs (comma-separated)
-                      </label>
-                      <input
-                        id="allowedModules"
-                        type="text"
-                        value={allowedModulesInput}
-                        onChange={(e) => setAllowedModulesInput(e.target.value)}
-                        disabled={!canWriteConfig || actionBusy}
-                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg disabled:bg-slate-100 dark:disabled:bg-slate-800"
-                      />
-                    </div>
-                  </div>
-
-                  <label className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
-                    <input
-                      type="checkbox"
-                      checked={maintenanceInput}
-                      onChange={(e) => setMaintenanceInput(e.target.checked)}
-                      disabled={!canWriteConfig || actionBusy}
-                      className="h-4 w-4 rounded border-slate-300 text-slate-900"
-                    />
-                    <span>Enable Platform Maintenance Mode</span>
-                  </label>
-
-                  {settings && (
-                    <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                      Last updated by {settings.updatedBy} · {settings.updatedAt || 'Initial'}
-                    </div>
-                  )}
-
-                  {canWriteConfig ? (
-                    <button
-                      type="submit"
-                      disabled={actionBusy}
-                      className="px-5 py-2.5 text-sm font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
-                    >
-                      Save Global Configuration
-                    </button>
-                  ) : (
-                    <div className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 rounded-lg px-3 py-2">
-                      Read-only view: role &quot;{identityData?.actor.role}&quot; lacks{' '}
-                      <span className="font-mono">platform:config:write</span>.
-                    </div>
-                  )}
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* Section: Identity & RBAC */}
-          {activeSection === 'identity' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                    Registered Identity Directory
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Non-PII operational records (`users_public`). Email PII remains isolated in
-                    `users_private`.
-                  </p>
-                </div>
-
-                {!firebaseUser ? (
-                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-                    Sign in to inspect identity records.
-                  </div>
-                ) : usersList.length === 0 ? (
-                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-                    No directory records visible for your current permission level.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                          <th className="px-5 py-3 font-medium">UID</th>
-                          <th className="px-5 py-3 font-medium">Display Name</th>
-                          <th className="px-5 py-3 font-medium">Role</th>
-                          <th className="px-5 py-3 font-medium">Status</th>
-                          <th className="px-5 py-3 font-medium text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                        {usersList.map((u) => (
-                          <tr key={u.uid} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                            <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-400">
-                              {u.uid}
-                            </td>
-                            <td className="px-5 py-3 font-medium text-slate-900 dark:text-slate-100">
-                              {u.displayName}
-                            </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-800 dark:text-slate-200">
-                              {u.role}
-                            </td>
-                            <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
-                              {u.status}
-                            </td>
-                            <td className="px-5 py-3 text-right">
-                              {canAssignRoles && u.uid !== identityData?.actor.uid ? (
-                                <select
-                                  aria-label={`Assign role for ${u.displayName}`}
-                                  value={u.role}
-                                  disabled={actionBusy}
-                                  onChange={(e) =>
-                                    void handleAssignRole(
-                                      u.uid,
-                                      e.target.value as UserRole,
-                                      u.status,
-                                    )
-                                  }
-                                  className="px-2.5 py-1 text-xs font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-md"
-                                >
-                                  {Object.values(UserRole).map((roleVal) => (
-                                    <option key={roleVal} value={roleVal}>
-                                      {roleVal}
-                                    </option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <span className="text-xs text-slate-400">
-                                  {u.uid === identityData?.actor.uid ? 'Self' : 'Locked'}
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {rbacMatrix && (
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-slate-700 dark:text-slate-300" />
-                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                      Authoritative RBAC Permission Matrix
-                    </h3>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {Object.entries(rbacMatrix).map(([role, scopes]) => (
-                      <div
-                        key={role}
-                        className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-2"
-                      >
-                        <div className="text-sm font-semibold font-mono text-slate-900 dark:text-slate-100">
-                          {role}
-                        </div>
-                        <ul className="space-y-1 text-xs font-mono text-slate-600 dark:text-slate-400">
-                          {scopes.map((s) => (
-                            <li key={s}>{s}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Section: Service Registry */}
-          {activeSection === 'services' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                      Modular Service Registry
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Persisted module endpoints with DNS-rebinding SSRF validation and live health
-                      probing.
-                    </p>
-                  </div>
-                  {canWriteServices && (
-                    <button
-                      type="button"
-                      onClick={() => void handleRegisterSelfCore()}
-                      disabled={actionBusy}
-                      className="px-3.5 py-2 text-xs font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors"
-                    >
-                      Register &amp; Probe Core Self
-                    </button>
-                  )}
-                </div>
-
-                {!firebaseUser ? (
-                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-                    Sign in to inspect service registry.
-                  </div>
-                ) : services.length === 0 ? (
-                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-                    No services registered yet. Register Core Platform or a new module endpoint
-                    below.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                          <th className="px-5 py-3 font-medium">Service ID</th>
-                          <th className="px-5 py-3 font-medium">Module / Version</th>
-                          <th className="px-5 py-3 font-medium">Endpoint</th>
-                          <th className="px-5 py-3 font-medium">Status</th>
-                          <th className="px-5 py-3 font-medium text-right">Latency</th>
-                          <th className="px-5 py-3 font-medium text-right">Probe</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                        {services.map((svc) => (
-                          <tr
-                            key={svc.serviceId}
-                            className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                          >
-                            <td className="px-5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100">
-                              {svc.serviceId}
-                            </td>
-                            <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
-                              {svc.moduleName} · <span className="font-mono">v{svc.version}</span>
-                            </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-400 truncate max-w-[260px]">
-                              {svc.baseUrl}
-                              {svc.healthPath}
-                            </td>
-                            <td className="px-5 py-3 text-xs font-medium">
-                              <span
-                                className={
-                                  svc.status === 'healthy'
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : svc.status === 'unreachable'
-                                      ? 'text-red-700 dark:text-red-400'
-                                      : 'text-amber-700 dark:text-amber-400'
-                                }
-                              >
-                                {svc.status}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3 font-mono text-xs text-right text-slate-700 dark:text-slate-300">
-                              {svc.lastLatencyMs !== null && svc.lastLatencyMs !== undefined
-                                ? `${svc.lastLatencyMs}ms`
-                                : '—'}
-                            </td>
-                            <td className="px-5 py-3 text-right">
-                              {canProbeServices && (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleProbeService(svc.serviceId)}
-                                  disabled={actionBusy}
-                                  className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800"
-                                >
-                                  Probe
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              {canWriteServices && (
-                <form
-                  onSubmit={handleRegisterService}
-                  className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4 max-w-3xl"
-                >
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                    Register Module Endpoint
-                  </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="svcId"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Service ID
-                      </label>
-                      <input
-                        id="svcId"
-                        type="text"
-                        placeholder="villa-world-svc"
-                        value={svcIdInput}
-                        onChange={(e) => setSvcIdInput(e.target.value)}
-                        pattern="^[a-zA-Z0-9_-]{3,128}$"
-                        required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="svcModule"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Module Name
-                      </label>
-                      <input
-                        id="svcModule"
-                        type="text"
-                        placeholder="villa-world"
-                        value={svcModuleInput}
-                        onChange={(e) => setSvcModuleInput(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="svcVersion"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Semver
-                      </label>
-                      <input
-                        id="svcVersion"
-                        type="text"
-                        value={svcVersionInput}
-                        onChange={(e) => setSvcVersionInput(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="svcBaseUrl"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Public Base URL (HTTPS)
-                      </label>
-                      <input
-                        id="svcBaseUrl"
-                        type="url"
-                        placeholder="https://module.example.com"
-                        value={svcUrlInput}
-                        onChange={(e) => setSvcUrlInput(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="svcHealth"
-                        className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                      >
-                        Health Path
-                      </label>
-                      <input
-                        id="svcHealth"
-                        type="text"
-                        value={svcHealthPathInput}
-                        onChange={(e) => setSvcHealthPathInput(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="svcCaps"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                    >
-                      Capabilities (comma-separated)
-                    </label>
-                    <input
-                      id="svcCaps"
-                      type="text"
-                      value={svcCapsInput}
-                      onChange={(e) => setSvcCapsInput(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={actionBusy}
-                    className="px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-slate-100 dark:text-slate-900 rounded-lg hover:bg-slate-800 dark:hover:bg-white transition-colors disabled:opacity-50"
-                  >
-                    Register Service
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
-
-          {/* Section: Audit & Contracts */}
-          {activeSection === 'audit' && (
-            <div className="space-y-6">
-              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                      Immutable System Audit Log
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Persisted `audit_events` collection enforced by server-timestamp immutability
-                      rules.
-                    </p>
-                  </div>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    Bus Mode: {eventBusMode}
-                  </span>
-                </div>
-
-                {!firebaseUser ? (
-                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-                    Sign in to inspect audit events.
-                  </div>
-                ) : auditEvents.length === 0 ? (
-                  <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
-                    No audit events recorded yet.
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm text-left">
-                      <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                        <tr>
-                          <th className="px-5 py-3 font-medium">Timestamp</th>
-                          <th className="px-5 py-3 font-medium">Action</th>
-                          <th className="px-5 py-3 font-medium">Actor</th>
-                          <th className="px-5 py-3 font-medium">Outcome</th>
-                          <th className="px-5 py-3 font-medium">Summary</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                        {auditEvents.map((evt) => (
-                          <tr
-                            key={evt.eventId}
-                            className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
-                          >
-                            <td className="px-5 py-3 font-mono text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                              {evt.createdAt || '—'}
-                            </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-900 dark:text-slate-100">
-                              {evt.module}.{evt.action}
-                            </td>
-                            <td className="px-5 py-3 font-mono text-xs text-slate-600 dark:text-slate-400">
-                              {evt.actorRole}
-                            </td>
-                            <td className="px-5 py-3 text-xs font-medium text-slate-800 dark:text-slate-200">
-                              {evt.outcome}
-                            </td>
-                            <td className="px-5 py-3 text-xs text-slate-700 dark:text-slate-300">
-                              {evt.summary}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-slate-700 dark:text-slate-300" />
-                    <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                      OpenAPI v1 Contract Endpoints
-                    </h3>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Served live at <span className="font-mono">/api/v1/core/openapi.json</span>
-                  </p>
-                  <ul className="space-y-1.5 text-xs font-mono text-slate-700 dark:text-slate-300">
-                    {openApiPaths.map((p) => (
-                      <li
-                        key={p}
-                        className="py-1 border-b border-slate-100 dark:border-slate-800 last:border-b-0"
-                      >
-                        /api/v1/core{p}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-50">
-                    Recent Event Bus Dispatches (Admin)
-                  </h3>
-                  {busDispatches.length === 0 ? (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      No in-process dispatches visible for current role or lifecycle.
-                    </p>
-                  ) : (
-                    <ul className="space-y-2 text-xs">
-                      {busDispatches.map((d, idx) => (
-                        <li
-                          key={`${d.correlationId}-${idx}`}
-                          className="py-1.5 border-b border-slate-100 dark:border-slate-800 last:border-b-0 flex items-center justify-between gap-4"
-                        >
-                          <span className="font-mono text-slate-900 dark:text-slate-100">
-                            {d.event} (#{d.sequence})
-                          </span>
-                          <span className="font-mono text-slate-500 dark:text-slate-400">
-                            {d.dispatchedAt}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </main>
-      </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium rounded-lg ${
+            mobileMenuOpen ||
+            activeScreen === 'season' ||
+            activeScreen === 'apply' ||
+            activeScreen === 'account' ||
+            activeScreen === 'console'
+              ? 'text-amber-600 dark:text-amber-400 font-semibold'
+              : 'text-slate-600 dark:text-slate-400'
+          }`}
+        >
+          <Menu className="w-4 h-4" />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }

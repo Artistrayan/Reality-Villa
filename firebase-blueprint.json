@@ -398,7 +398,7 @@
     },
     "VillaParticipant": {
       "title": "VillaParticipant",
-      "description": "Participant online/offline presence and active spatial zone inside a Villa instance.",
+      "description": "Participant online/offline presence, avatar preset, and active spatial zone inside a Villa instance.",
       "type": "object",
       "properties": {
         "participantId": {
@@ -452,6 +452,18 @@
           "type": "string",
           "enum": ["low", "medium", "high"]
         },
+        "avatarPresetId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "outfitId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
         "joinedAt": {
           "type": "string",
           "format": "date-time"
@@ -481,6 +493,318 @@
         "qualityTier",
         "joinedAt",
         "lastHeartbeatAt",
+        "updatedAt"
+      ]
+    },
+    "Season": {
+      "title": "Season",
+      "description": "Reality Villa competition season configuration, participant capacity, voting controls, and non-PII public roster.",
+      "type": "object",
+      "properties": {
+        "seasonId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "applications_open", "active", "voting", "completed", "archived"]
+        },
+        "isDevelopmentConfig": {
+          "type": "boolean"
+        },
+        "applicationOpenAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "applicationCloseAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "maxParticipants": {
+          "type": "number"
+        },
+        "acceptedParticipantUids": {
+          "type": "array"
+        },
+        "acceptedRoster": {
+          "type": "array"
+        },
+        "eliminatedParticipantUids": {
+          "type": "array"
+        },
+        "votingEnabled": {
+          "type": "boolean"
+        },
+        "votingStatus": {
+          "type": "string",
+          "enum": ["not_open", "open", "closed"]
+        },
+        "prizeSummary": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 500
+        },
+        "rulesSummary": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "seasonId",
+        "title",
+        "slug",
+        "status",
+        "isDevelopmentConfig",
+        "applicationOpenAt",
+        "applicationCloseAt",
+        "startsAt",
+        "endsAt",
+        "maxParticipants",
+        "acceptedParticipantUids",
+        "acceptedRoster",
+        "eliminatedParticipantUids",
+        "votingEnabled",
+        "votingStatus",
+        "prizeSummary",
+        "rulesSummary",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SeasonApplication": {
+      "title": "SeasonApplication",
+      "description": "Private contestant application containing applicant PII and admin admission review status.",
+      "type": "object",
+      "properties": {
+        "applicationId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seasonId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "applicantUid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "age": {
+          "type": "number"
+        },
+        "cityRegion": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "pattern": "^\\+?[0-9\\-\\s]{7,20}$"
+        },
+        "phoneVerificationStatus": {
+          "type": "string",
+          "enum": ["provider_not_connected", "unverified"]
+        },
+        "relationshipIntention": {
+          "type": "string",
+          "enum": ["serious_connection", "social_competition", "creative_collaboration", "undecided"]
+        },
+        "bio": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 500
+        },
+        "broadcastConsentAccepted": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "submitted", "under_review", "accepted", "waitlisted", "rejected"]
+        },
+        "reviewNotes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "reviewedBy": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "applicationId",
+        "seasonId",
+        "applicantUid",
+        "fullName",
+        "age",
+        "cityRegion",
+        "phoneVerificationStatus",
+        "relationshipIntention",
+        "bio",
+        "broadcastConsentAccepted",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SeasonVote": {
+      "title": "SeasonVote",
+      "description": "Immutable single-ballot vote record per user per season.",
+      "type": "object",
+      "properties": {
+        "voteId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "seasonId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "voterUid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "candidateUid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["voteId", "seasonId", "voterUid", "candidateUid", "createdAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Owner-scoped account privacy, broadcast consent, notification, and avatar customization preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "profileVisibility": {
+          "type": "string",
+          "enum": ["public_showcase", "contestants_only", "private"]
+        },
+        "broadcastRecordingConsent": {
+          "type": "boolean"
+        },
+        "privacyPolicyAccepted": {
+          "type": "boolean"
+        },
+        "notifySeasonUpdates": {
+          "type": "boolean"
+        },
+        "notifyVotingAlerts": {
+          "type": "boolean"
+        },
+        "notifyVillaInvites": {
+          "type": "boolean"
+        },
+        "preferredAvatarPreset": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "preferredOutfitId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "profileVisibility",
+        "broadcastRecordingConsent",
+        "privacyPolicyAccepted",
+        "notifySeasonUpdates",
+        "notifyVotingAlerts",
+        "notifyVillaInvites",
+        "createdAt",
         "updatedAt"
       ]
     }
@@ -517,6 +841,22 @@
     "/villa_participants/{participantId}": {
       "schema": { "$ref": "#/entities/VillaParticipant" },
       "description": "Participant online/offline presence records keyed by instanceId_uid."
+    },
+    "/seasons/{seasonId}": {
+      "schema": { "$ref": "#/entities/Season" },
+      "description": "Reality Villa competition seasons, voting windows, and accepted/eliminated participant lists."
+    },
+    "/season_applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/SeasonApplication" },
+      "description": "Private contestant admission applications keyed by seasonId_applicantUid."
+    },
+    "/season_votes/{voteId}": {
+      "schema": { "$ref": "#/entities/SeasonVote" },
+      "description": "Immutable single-ballot votes keyed by seasonId_voterUid."
+    },
+    "/user_preferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Owner-isolated privacy, broadcast consent, and notification preferences."
     }
   }
 }

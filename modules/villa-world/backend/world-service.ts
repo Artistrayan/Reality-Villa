@@ -2,7 +2,7 @@ import type { ICoreStorageProvider, VerifiedActor } from '../../../contracts/v1/
 import type { IVillaWorldContract } from '../../../contracts/v1/world-api.ts';
 import { PlatformError } from '../../../core/src/errors/platform-error.ts';
 import { IdManager } from '../../../core/src/ids/id-manager.ts';
-import { StandardErrorCode } from '../../../shared/types/core.ts';
+import { StandardErrorCode, UserRole } from '../../../shared/types/core.ts';
 import {
   ParticipantPresenceStatus,
   VillaHeartbeatInputSchema,
@@ -12,6 +12,9 @@ import {
   VillaRoomStatus,
   VillaStreamingGroup,
   VillaZoneId,
+  type ParticipantDirectoryEntry,
+  type PublicVillaInstanceSummary,
+  type PublicVillaOverview,
   type VillaInstance,
   type VillaParticipant,
   type VillaZoneSpec,
@@ -23,6 +26,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Pool & Firepit',
     streamingGroup: VillaStreamingGroup.EXTERIOR_HYDRO,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_PoolFirepit',
+    accessTier: 'public',
+    lightingProfile: 'Golden twilight directional sun + recessed underwater caustics',
+    interactiveNodes: ['Sunken Firepit Seating', 'Infinity Deck Loungers', 'Acoustic Boundary Mic'],
+    cameraPresets: ['Poolside Horizon Crane', 'Firepit Conversation Arc', 'Deck Walk Rail'],
     anchorCm: { x: 2400, y: 0, z: 0 },
     boundsRadiusCm: 1800,
     mobileCullDistanceCm: 6500,
@@ -33,6 +40,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Garden',
     streamingGroup: VillaStreamingGroup.EXTERIOR_HYDRO,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_Garden',
+    accessTier: 'public',
+    lightingProfile: 'Warm bollard path lights + foliage twilight skylight bounce',
+    interactiveNodes: ['Limestone Walkway Benches', 'Olive Courtyard Pergola', 'Zone Portal Gate'],
+    cameraPresets: ['Botanical Pergola Cam', 'Hillside Path Overlook'],
     anchorCm: { x: 3600, y: -1800, z: -40 },
     boundsRadiusCm: 2400,
     mobileCullDistanceCm: 6000,
@@ -43,6 +54,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Living Lounge',
     streamingGroup: VillaStreamingGroup.CENTRAL_INTERIOR,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_LivingLounge',
+    accessTier: 'public',
+    lightingProfile: '2700K indirect cove strips + frameless glass twilight fill',
+    interactiveNodes: ['Main Sectional Sofa', 'Confessional Threshold', 'Hearth Display Wall'],
+    cameraPresets: ['Lounge Corner Wide', 'Atrium Ceiling Track', 'Glass Threshold Cam'],
     anchorCm: { x: 0, y: 0, z: 0 },
     boundsRadiusCm: 1400,
     mobileCullDistanceCm: 4500,
@@ -53,6 +68,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Open Kitchen',
     streamingGroup: VillaStreamingGroup.CENTRAL_INTERIOR,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_OpenKitchen',
+    accessTier: 'public',
+    lightingProfile: 'Linear stone island pendant wash + warm under-cabinet glow',
+    interactiveNodes: ['Travertine Island Bar', 'Espresso & Beverage Counter', 'Group Prep Station'],
+    cameraPresets: ['Island Overlook Cam', 'Kitchen-to-Dining Pass'],
     anchorCm: { x: -850, y: 750, z: 0 },
     boundsRadiusCm: 1000,
     mobileCullDistanceCm: 4000,
@@ -63,6 +82,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Dining',
     streamingGroup: VillaStreamingGroup.CENTRAL_INTERIOR,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_Dining',
+    accessTier: 'public',
+    lightingProfile: 'Suspended bronze chandelier + soft travertine wall wash',
+    interactiveNodes: ['10-Seat Walnut Table', 'Host Seat Trigger', 'Elimination Toast Marker'],
+    cameraPresets: ['Long Table Wide', 'End-Cap Reaction Cam'],
     anchorCm: { x: 450, y: 850, z: 0 },
     boundsRadiusCm: 1100,
     mobileCullDistanceCm: 4200,
@@ -73,6 +96,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Terrace',
     streamingGroup: VillaStreamingGroup.EXTERIOR_HYDRO,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_Terrace',
+    accessTier: 'public',
+    lightingProfile: 'Dusk ocean-horizon bounce + recessed balustrade strip lighting',
+    interactiveNodes: ['Sunset Viewing Rail', 'Dual Lounge Chairs', 'Private Conversation Alcove'],
+    cameraPresets: ['Cliffside Panorama Cam', 'Terrace Rail Dolly'],
     anchorCm: { x: 1350, y: 350, z: 20 },
     boundsRadiusCm: 1350,
     mobileCullDistanceCm: 5500,
@@ -83,6 +110,10 @@ const VILLA_ZONES: readonly VillaZoneSpec[] = [
     displayName: 'Entertainment Lounge',
     streamingGroup: VillaStreamingGroup.ENTERTAINMENT_WING,
     streamingLevelName: '/Game/Maps/Zones/L_Zone_EntertainmentLounge',
+    accessTier: 'public',
+    lightingProfile: 'Calibrated screening luminance + vertical walnut slat accent lighting',
+    interactiveNodes: ['Acoustic Media Screen', 'Modular Pit Seating', 'Soundproof Door Occlusion'],
+    cameraPresets: ['Screening Pit Wide', 'Stage Balcony Cam'],
     anchorCm: { x: -1600, y: -900, z: 0 },
     boundsRadiusCm: 1300,
     mobileCullDistanceCm: 4200,
@@ -98,9 +129,36 @@ export function buildParticipantDocId(instanceId: string, uid: string): string {
 export class VillaWorldService implements IVillaWorldContract {
   private readonly store: ICoreStorageProvider;
   private readonly instanceLocks = new Map<string, Promise<void>>();
+  private cachedPublicInstances: PublicVillaInstanceSummary[] = [];
 
   constructor(store: ICoreStorageProvider) {
     this.store = store;
+  }
+
+  private toPublicSummary(instance: VillaInstance): PublicVillaInstanceSummary {
+    return {
+      instanceId: instance.instanceId,
+      roomCode: instance.roomCode,
+      villaName: instance.villaName,
+      status: instance.status,
+      maxPlayers: instance.maxPlayers,
+      activeParticipantCount: instance.activeParticipantCount,
+      initialZoneId: instance.initialZoneId,
+    };
+  }
+
+  private cacheInstances(instances: VillaInstance[]): void {
+    this.cachedPublicInstances = instances.map((inst) => this.toPublicSummary(inst));
+  }
+
+  private upsertCachedInstance(instance: VillaInstance): void {
+    const summary = this.toPublicSummary(instance);
+    const idx = this.cachedPublicInstances.findIndex((x) => x.instanceId === instance.instanceId);
+    if (idx >= 0) {
+      this.cachedPublicInstances[idx] = summary;
+    } else {
+      this.cachedPublicInstances = [summary, ...this.cachedPublicInstances].slice(0, 20);
+    }
   }
 
   private async withInstanceLock<T>(instanceId: string, fn: () => Promise<T>): Promise<T> {
@@ -124,11 +182,81 @@ export class VillaWorldService implements IVillaWorldContract {
   }
 
   listZones(): VillaZoneSpec[] {
-    return VILLA_ZONES.map((z) => ({ ...z, anchorCm: { ...z.anchorCm } }));
+    return VILLA_ZONES.map((z) => ({
+      ...z,
+      anchorCm: { ...z.anchorCm },
+      interactiveNodes: [...z.interactiveNodes],
+      cameraPresets: [...z.cameraPresets],
+    }));
+  }
+
+  async getPublicOverview(authContext?: string): Promise<PublicVillaOverview> {
+    if (authContext) {
+      try {
+        const instances = await this.listInstances(authContext);
+        this.cacheInstances(instances);
+      } catch {
+        // Return cached public summary without leaking upstream error details to anonymous callers
+      }
+    }
+
+    return {
+      previewMode: 'web_design_preview',
+      unrealEngineTarget: '5.9',
+      unrealBuildVerified: false,
+      liveStreamStatus: 'not_connected',
+      liveStreamNote:
+        'WebRTC / Pixel Streaming media server is not connected. Showing architectural web preview and authoritative backend state.',
+      zones: this.listZones(),
+      publicInstances: [...this.cachedPublicInstances],
+    };
   }
 
   async listInstances(authContext: string): Promise<VillaInstance[]> {
-    return this.store.listDocuments<VillaInstance>('villa_instances', authContext, 50);
+    const instances = await this.store.listDocuments<VillaInstance>(
+      'villa_instances',
+      authContext,
+      50,
+    );
+    this.cacheInstances(instances);
+    return instances;
+  }
+
+  async getInstanceDirectory(
+    instanceId: string,
+    _actor: VerifiedActor,
+    authContext: string,
+  ): Promise<{ instance: VillaInstance; directory: ParticipantDirectoryEntry[] }> {
+    const safeInstanceId = IdManager.assertValidId(instanceId, 'instanceId');
+    const instance = await this.store.getDocument<VillaInstance>(
+      'villa_instances',
+      safeInstanceId,
+      authContext,
+    );
+    if (!instance) {
+      throw new PlatformError(StandardErrorCode.NOT_FOUND, 404, 'Villa instance not found.');
+    }
+
+    const participants = await this.store.queryByField<VillaParticipant>(
+      'villa_participants',
+      'instanceId',
+      safeInstanceId,
+      authContext,
+      64,
+    );
+
+    const directory: ParticipantDirectoryEntry[] = participants.map((p) => ({
+      uid: p.uid,
+      displayName: p.displayName,
+      role: p.role,
+      presenceStatus: p.presenceStatus,
+      activeZoneId: p.activeZoneId,
+      ...(p.avatarPresetId ? { avatarPresetId: p.avatarPresetId } : {}),
+      ...(p.outfitId ? { outfitId: p.outfitId } : {}),
+      ...(p.lastHeartbeatAt ? { lastHeartbeatAt: p.lastHeartbeatAt } : {}),
+    }));
+
+    return { instance, directory };
   }
 
   async getInstanceWithParticipants(
@@ -197,13 +325,15 @@ export class VillaWorldService implements IVillaWorldContract {
       record['dedicatedServerEndpoint'] = input.dedicatedServerEndpoint;
     }
 
-    return this.store.createDocumentWithServerTimestamps<VillaInstance>(
+    const created = await this.store.createDocumentWithServerTimestamps<VillaInstance>(
       'villa_instances',
       input.instanceId,
       record,
       ['createdAt', 'updatedAt'],
       authContext,
     );
+    this.upsertCachedInstance(created);
+    return created;
   }
 
   async updateInstanceState(
@@ -240,13 +370,15 @@ export class VillaWorldService implements IVillaWorldContract {
         updates['dedicatedServerEndpoint'] = parsed.data.dedicatedServerEndpoint;
       }
 
-      return this.store.updateDocumentWithServerTimestamp<VillaInstance>(
+      const updated = await this.store.updateDocumentWithServerTimestamp<VillaInstance>(
         'villa_instances',
         safeInstanceId,
         updates,
         ['updatedAt'],
         authContext,
       );
+      this.upsertCachedInstance(updated);
+      return updated;
     });
   }
 
@@ -256,6 +388,14 @@ export class VillaWorldService implements IVillaWorldContract {
     rawInput: unknown,
     authContext: string,
   ): Promise<{ instance: VillaInstance; participant: VillaParticipant }> {
+    if (actor.role === UserRole.SPECTATOR) {
+      throw new PlatformError(
+        StandardErrorCode.FORBIDDEN,
+        403,
+        'Spectator accounts are read-only and cannot spawn a participant avatar.',
+      );
+    }
+
     const safeInstanceId = IdManager.assertValidId(instanceId, 'instanceId');
     const parsed = VillaJoinInputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) {
@@ -318,7 +458,20 @@ export class VillaWorldService implements IVillaWorldContract {
         activeZoneId,
         clientPlatform: parsed.data.clientPlatform,
         qualityTier: parsed.data.qualityTier,
+        ...(parsed.data.avatarPresetId ? { avatarPresetId: parsed.data.avatarPresetId } : {}),
+        ...(parsed.data.outfitId ? { outfitId: parsed.data.outfitId } : {}),
       };
+
+      const updateMaskFields = [
+        'displayName',
+        'role',
+        'presenceStatus',
+        'activeZoneId',
+        'clientPlatform',
+        'qualityTier',
+        ...(parsed.data.avatarPresetId ? ['avatarPresetId'] : []),
+        ...(parsed.data.outfitId ? ['outfitId'] : []),
+      ];
 
       await this.store.commitBatch(
         [
@@ -327,18 +480,7 @@ export class VillaWorldService implements IVillaWorldContract {
             collectionPath: 'villa_participants',
             docId: participantId,
             data: participantFields,
-            ...(existingParticipant
-              ? {
-                  updateMaskFields: [
-                    'displayName',
-                    'role',
-                    'presenceStatus',
-                    'activeZoneId',
-                    'clientPlatform',
-                    'qualityTier',
-                  ],
-                }
-              : {}),
+            ...(existingParticipant ? { updateMaskFields } : {}),
             serverTimestampFields: existingParticipant
               ? ['lastHeartbeatAt', 'updatedAt']
               : ['joinedAt', 'lastHeartbeatAt', 'updatedAt'],
@@ -369,6 +511,7 @@ export class VillaWorldService implements IVillaWorldContract {
         );
       }
 
+      this.upsertCachedInstance(updatedInstance);
       return { instance: updatedInstance, participant: updatedParticipant };
     });
   }
@@ -379,6 +522,14 @@ export class VillaWorldService implements IVillaWorldContract {
     rawInput: unknown,
     authContext: string,
   ): Promise<{ participant: VillaParticipant; zoneChanged: boolean }> {
+    if (actor.role === UserRole.SPECTATOR) {
+      throw new PlatformError(
+        StandardErrorCode.FORBIDDEN,
+        403,
+        'Spectator accounts cannot send avatar zone heartbeats.',
+      );
+    }
+
     const safeInstanceId = IdManager.assertValidId(instanceId, 'instanceId');
     const parsed = VillaHeartbeatInputSchema.safeParse(rawInput);
     if (!parsed.success) {
@@ -410,6 +561,12 @@ export class VillaWorldService implements IVillaWorldContract {
     };
     if (parsed.data.qualityTier) {
       updates['qualityTier'] = parsed.data.qualityTier;
+    }
+    if (parsed.data.avatarPresetId) {
+      updates['avatarPresetId'] = parsed.data.avatarPresetId;
+    }
+    if (parsed.data.outfitId) {
+      updates['outfitId'] = parsed.data.outfitId;
     }
 
     const updated = await this.store.updateDocumentWithServerTimestamp<VillaParticipant>(
@@ -497,6 +654,7 @@ export class VillaWorldService implements IVillaWorldContract {
         );
       }
 
+      this.upsertCachedInstance(updatedInstance);
       return { instance: updatedInstance, participant: updatedParticipant };
     });
   }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { createCorePlatform } from './core/src/index.ts';
 import { createWorldModuleRouter } from './modules/villa-world/backend/world-router.ts';
+import { createSeasonModuleRouter } from './modules/seasons/backend/season-router.ts';
 
 dotenv.config();
 
@@ -15,21 +16,48 @@ async function bootstrapServer() {
 
   const core = createCorePlatform();
   const worldModule = createWorldModuleRouter(core);
+  const seasonModule = createSeasonModuleRouter(core);
 
-  // Mount versioned Core Platform v1 & Villa World v1 APIs
+  // Mount versioned Core Platform v1, Villa World v1 & Seasons v1 APIs
   app.use('/api/v1/core', core.router);
   app.use('/api/v1/world', worldModule.router);
+  app.use('/api/v1/seasons', seasonModule.router);
 
   const isProduction = process.env['NODE_ENV'] === 'production';
 
   if (!isProduction) {
+    const hmrEnabled =
+      process.env['ENABLE_HMR'] === 'true' && process.env['DISABLE_HMR'] !== 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env['DISABLE_HMR'] !== 'true',
+        hmr: hmrEnabled,
+        ws: hmrEnabled ? undefined : false,
       },
       appType: 'spa',
     });
+
+    if (!hmrEnabled) {
+      app.get('/@vite/client', async (_req, res, next) => {
+        try {
+          const transformed = await vite.transformRequest('/@vite/client');
+          if (!transformed) {
+            next();
+            return;
+          }
+          const patchedCode = transformed.code.replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR disabled in preview runtime */',
+          );
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.status(200).send(patchedCode);
+        } catch (err) {
+          next(err);
+        }
+      });
+    }
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');

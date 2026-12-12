@@ -6,8 +6,8 @@ public class RealityVillaServerTarget : TargetRules
 	{
 		Type = TargetType.Server;
 		DefaultBuildSettings = BuildSettingsVersion.V5;
-		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_4;
+		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
 		bUsesSteam = false;
-		ExtraModuleNames.Add("RealityVilla");
+		ExtraModuleNames.AddRange(new string[] { "RealityVilla", "RealityVillaServer" });
 	}
 }

@@ -359,7 +359,7 @@ describe('Stage 2 Villa World API, Multiplayer Session & UE5 Project Verificatio
     expect(auditDocs.some((a) => a.action === 'villa_participant_disconnected')).toBe(true);
   });
 
-  it('validates UE5.4 project structure, Dedicated Server targets, Android scalability, and zero embedded secrets', () => {
+  it('validates UE5.9 project structure, Dedicated Server targets, Content layout, Android scalability, and zero embedded secrets', () => {
     const ueRoot = path.resolve(process.cwd(), 'modules/villa-world');
     const requiredFiles = [
       'RealityVilla.uproject',
@@ -369,11 +369,16 @@ describe('Stage 2 Villa World API, Multiplayer Session & UE5 Project Verificatio
       'Config/DefaultGame.ini',
       'Config/DefaultScalability.ini',
       'Config/Android/AndroidEngine.ini',
+      'Content/README.md',
+      'Content/Maps/ASSET_ACQUISITION_LIST.md',
       'Source/RealityVilla.Target.cs',
       'Source/RealityVillaServer.Target.cs',
       'Source/RealityVilla/RealityVilla.Build.cs',
       'Source/RealityVilla/RealityVilla.h',
       'Source/RealityVilla/RealityVilla.cpp',
+      'Source/RealityVillaServer/RealityVillaServer.Build.cs',
+      'Source/RealityVillaServer/Public/RealityVillaServerModule.h',
+      'Source/RealityVillaServer/Private/RealityVillaServerModule.cpp',
       'Source/RealityVilla/Public/World/VillaWorldTypes.h',
       'Source/RealityVilla/Public/World/VillaZoneStreamingSubsystem.h',
       'Source/RealityVilla/Private/World/VillaZoneStreamingSubsystem.cpp',
@@ -400,16 +405,20 @@ describe('Stage 2 Villa World API, Multiplayer Session & UE5 Project Verificatio
 
     const uproject = JSON.parse(
       fs.readFileSync(path.join(ueRoot, 'RealityVilla.uproject'), 'utf8'),
-    ) as { EngineAssociation: string; Modules: { Name: string }[] };
-    expect(uproject.EngineAssociation).toBe('5.4');
+    ) as { EngineAssociation: string; Modules: { Name: string; Type: string }[] };
+    expect(uproject.EngineAssociation).toBe('5.9');
     expect(uproject.Modules[0]?.Name).toBe('RealityVilla');
+    expect(uproject.Modules.some((m) => m.Name === 'RealityVillaServer' && m.Type === 'ServerOnly')).toBe(
+      true,
+    );
 
     const serverTarget = fs.readFileSync(
       path.join(ueRoot, 'Source/RealityVillaServer.Target.cs'),
       'utf8',
     );
     expect(serverTarget).toContain('TargetType.Server');
-    expect(serverTarget).toContain('Unreal5_4');
+    expect(serverTarget).toContain('EngineIncludeOrderVersion.Latest');
+    expect(serverTarget).toContain('RealityVillaServer');
 
     const defaultEngine = fs.readFileSync(path.join(ueRoot, 'Config/DefaultEngine.ini'), 'utf8');
     expect(defaultEngine).toContain('BackendBaseUrl=https://');

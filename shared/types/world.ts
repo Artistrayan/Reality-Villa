@@ -37,11 +37,17 @@ export enum VillaQualityTier {
   HIGH = 'high',
 }
 
+export type VillaZoneAccessTier = 'public' | 'private_restricted';
+
 export interface VillaZoneSpec {
   zoneId: VillaZoneId;
   displayName: string;
   streamingGroup: VillaStreamingGroup;
   streamingLevelName: string;
+  accessTier: VillaZoneAccessTier;
+  lightingProfile: string;
+  interactiveNodes: string[];
+  cameraPresets: string[];
   anchorCm: { x: number; y: number; z: number };
   boundsRadiusCm: number;
   mobileCullDistanceCm: number;
@@ -80,8 +86,12 @@ export type VillaInstanceStateUpdateInput = z.infer<typeof VillaInstanceStateUpd
 
 export const VillaJoinInputSchema = z.object({
   initialZoneId: z.nativeEnum(VillaZoneId).optional(),
-  clientPlatform: z.enum(['ue5-linux', 'ue5-android', 'ue5-windows', 'web', 'android']).default('ue5-linux'),
+  clientPlatform: z
+    .enum(['ue5-linux', 'ue5-android', 'ue5-windows', 'web', 'android'])
+    .default('ue5-linux'),
   qualityTier: z.nativeEnum(VillaQualityTier).default(VillaQualityTier.MEDIUM),
+  avatarPresetId: z.string().regex(ID_PATTERN).max(64).optional(),
+  outfitId: z.string().regex(ID_PATTERN).max(64).optional(),
 });
 
 export type VillaJoinInput = z.infer<typeof VillaJoinInputSchema>;
@@ -89,6 +99,8 @@ export type VillaJoinInput = z.infer<typeof VillaJoinInputSchema>;
 export const VillaHeartbeatInputSchema = z.object({
   activeZoneId: z.nativeEnum(VillaZoneId),
   qualityTier: z.nativeEnum(VillaQualityTier).optional(),
+  avatarPresetId: z.string().regex(ID_PATTERN).max(64).optional(),
+  outfitId: z.string().regex(ID_PATTERN).max(64).optional(),
 });
 
 export type VillaHeartbeatInput = z.infer<typeof VillaHeartbeatInputSchema>;
@@ -117,8 +129,41 @@ export interface VillaParticipant {
   activeZoneId: VillaZoneId;
   clientPlatform: 'ue5-linux' | 'ue5-android' | 'ue5-windows' | 'web' | 'android';
   qualityTier: VillaQualityTier;
+  avatarPresetId?: string;
+  outfitId?: string;
   joinedAt?: string;
   lastHeartbeatAt?: string;
   disconnectedAt?: string;
   updatedAt?: string;
+}
+
+export interface PublicVillaInstanceSummary {
+  instanceId: string;
+  roomCode: string;
+  villaName: string;
+  status: VillaRoomStatus;
+  maxPlayers: number;
+  activeParticipantCount: number;
+  initialZoneId: VillaZoneId;
+}
+
+export interface ParticipantDirectoryEntry {
+  uid: string;
+  displayName: string;
+  role: UserRole;
+  presenceStatus: ParticipantPresenceStatus;
+  activeZoneId: VillaZoneId;
+  avatarPresetId?: string;
+  outfitId?: string;
+  lastHeartbeatAt?: string;
+}
+
+export interface PublicVillaOverview {
+  previewMode: 'web_design_preview';
+  unrealEngineTarget: '5.9';
+  unrealBuildVerified: false;
+  liveStreamStatus: 'not_connected';
+  liveStreamNote: string;
+  zones: VillaZoneSpec[];
+  publicInstances: PublicVillaInstanceSummary[];
 }

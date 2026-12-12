@@ -52,6 +52,10 @@ service cloud.firestore {
       return isBootstrapAdmin() || (isAdmin() && callerPublicRole() == 'super_admin');
     }
 
+    function isModerator() {
+      return isVerifiedUser() && callerPublicRole() == 'moderator';
+    }
+
     function isPrivilegedRole(role) {
       return role in ['admin', 'super_admin'];
     }
@@ -357,7 +361,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'participantId', 'instanceId', 'uid', 'displayName', 'role',
         'presenceStatus', 'activeZoneId', 'clientPlatform', 'qualityTier',
-        'joinedAt', 'lastHeartbeatAt', 'disconnectedAt', 'updatedAt'
+        'avatarPresetId', 'outfitId', 'joinedAt', 'lastHeartbeatAt', 'disconnectedAt', 'updatedAt'
       ])
       && isValidId(data.participantId)
       && isValidId(data.instanceId)
@@ -368,6 +372,8 @@ service cloud.firestore {
       && data.activeZoneId is string && isValidZoneId(data.activeZoneId)
       && data.clientPlatform in ['ue5-linux', 'ue5-android', 'ue5-windows', 'web', 'android']
       && data.qualityTier in ['low', 'medium', 'high']
+      && (!('avatarPresetId' in data) || (data.avatarPresetId is string && isValidId(data.avatarPresetId) && data.avatarPresetId.size() <= 64))
+      && (!('outfitId' in data) || (data.outfitId is string && isValidId(data.outfitId) && data.outfitId.size() <= 64))
       && data.joinedAt is timestamp
       && data.lastHeartbeatAt is timestamp
       && (!('disconnectedAt' in data) || data.disconnectedAt is timestamp)
@@ -377,7 +383,7 @@ service cloud.firestore {
     // 7. Villa World Rooms & Dedicated Server Instances
     match /villa_instances/{instanceId} {
       allow get: if isValidId(instanceId) && isVerifiedUser();
-      allow list: if isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.status in ['provisioning', 'active', 'draining', 'closed'];
       allow create: if isValidId(instanceId)
         && (isAdmin() || isOperator())
         && isValidVillaInstance(incoming())
@@ -414,17 +420,22 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 8. Villa World Participant Online/Offline Presence
+    // 8. Villa World Participant Online/Offline Presence (Non-PII Directory & Presence)
     match /villa_participants/{participantId} {
-      allow get: if isValidId(participantId) && (isAdmin() || isOperator() || (isVerifiedUser() && resource.data.uid == request.auth.uid));
-      allow list: if isAdmin() || isOperator() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(participantId) && (
+        isAdmin() ||
+        isOperator() ||
+        (isVerifiedUser() && resource.data.uid == request.auth.uid) ||
+        (isVerifiedUser() && resource.data.presenceStatus in ['online', 'offline'])
+      );
+      allow list: if isAdmin() || isOperator() || (isVerifiedUser() && resource.data.uid == request.auth.uid) || (isVerifiedUser() && resource.data.presenceStatus in ['online', 'offline']);
       allow create: if isValidId(participantId)
         && isVerifiedUser()
         && isValidVillaParticipant(incoming())
         && incoming().participantId == participantId
         && incoming().uid == request.auth.uid
         && participantId == incoming().instanceId + '_' + request.auth.uid
-        && (isBootstrapAdmin() || incoming().role == callerPublicRole())
+        && (isBootstrapAdmin() || (incoming().role == callerPublicRole() && incoming().role != 'spectator'))
         && exists(/databases/$(database)/documents/villa_instances/$(incoming().instanceId))
         && incoming().joinedAt == request.time
         && incoming().lastHeartbeatAt == request.time
@@ -440,10 +451,11 @@ service cloud.firestore {
         && (
           (
             incoming().uid == request.auth.uid &&
-            (isBootstrapAdmin() || incoming().role == existing().role) &&
+            (isBootstrapAdmin() || (incoming().role == existing().role && incoming().role != 'spectator')) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'role', 'presenceStatus', 'activeZoneId',
-              'clientPlatform', 'qualityTier', 'lastHeartbeatAt', 'disconnectedAt', 'updatedAt'
+              'clientPlatform', 'qualityTier', 'avatarPresetId', 'outfitId',
+              'lastHeartbeatAt', 'disconnectedAt', 'updatedAt'
             ])
           ) ||
           (
@@ -451,6 +463,241 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['presenceStatus', 'disconnectedAt', 'updatedAt'])
           )
         );
+      allow delete: if false;
+    }
+
+    // Stage 3 Validation Blueprints: Seasons, Admission, Voting & User Preferences
+    function isValidSeason(data) {
+      return data.keys().hasAll([
+        'seasonId', 'title', 'slug', 'status', 'isDevelopmentConfig',
+        'applicationOpenAt', 'applicationCloseAt', 'startsAt', 'endsAt',
+        'maxParticipants', 'acceptedParticipantUids', 'acceptedRoster',
+        'eliminatedParticipantUids', 'votingEnabled', 'votingStatus',
+        'prizeSummary', 'rulesSummary', 'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'seasonId', 'title', 'slug', 'status', 'isDevelopmentConfig',
+        'applicationOpenAt', 'applicationCloseAt', 'startsAt', 'endsAt',
+        'maxParticipants', 'acceptedParticipantUids', 'acceptedRoster',
+        'eliminatedParticipantUids', 'votingEnabled', 'votingStatus',
+        'prizeSummary', 'rulesSummary', 'updatedBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.seasonId)
+      && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+      && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 64 && data.slug.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+      && data.status in ['draft', 'applications_open', 'active', 'voting', 'completed', 'archived']
+      && data.isDevelopmentConfig is bool
+      && data.applicationOpenAt is string && data.applicationOpenAt.size() <= 64
+      && data.applicationCloseAt is string && data.applicationCloseAt.size() <= 64
+      && data.startsAt is string && data.startsAt.size() <= 64
+      && data.endsAt is string && data.endsAt.size() <= 64
+      && data.maxParticipants is number && data.maxParticipants >= 2 && data.maxParticipants <= 32
+      && data.acceptedParticipantUids is list && data.acceptedParticipantUids.size() <= 32
+      && (data.acceptedParticipantUids.size() == 0 || (data.acceptedParticipantUids[0] is string && isValidId(data.acceptedParticipantUids[0])))
+      && data.acceptedRoster is list && data.acceptedRoster.size() <= 32
+      && (data.acceptedRoster.size() == 0 || (data.acceptedRoster[0] is map && data.acceptedRoster[0].keys().hasOnly(['uid', 'displayName'])))
+      && data.eliminatedParticipantUids is list && data.eliminatedParticipantUids.size() <= 32
+      && (data.eliminatedParticipantUids.size() == 0 || (data.eliminatedParticipantUids[0] is string && isValidId(data.eliminatedParticipantUids[0])))
+      && data.votingEnabled is bool
+      && data.votingStatus in ['not_open', 'open', 'closed']
+      && data.prizeSummary is string && data.prizeSummary.size() >= 4 && data.prizeSummary.size() <= 500
+      && data.rulesSummary is string && data.rulesSummary.size() >= 10 && data.rulesSummary.size() <= 1500
+      && isValidId(data.updatedBy)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSeasonApplication(data) {
+      return data.keys().hasAll([
+        'applicationId', 'seasonId', 'applicantUid', 'fullName', 'age', 'cityRegion',
+        'phoneVerificationStatus', 'relationshipIntention', 'bio',
+        'broadcastConsentAccepted', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'applicationId', 'seasonId', 'applicantUid', 'fullName', 'age', 'cityRegion',
+        'phoneNumber', 'phoneVerificationStatus', 'relationshipIntention', 'bio',
+        'broadcastConsentAccepted', 'status', 'reviewNotes', 'reviewedBy',
+        'submittedAt', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.applicationId)
+      && isValidId(data.seasonId)
+      && isValidId(data.applicantUid)
+      && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+      && data.age is number && data.age >= 18 && data.age <= 99
+      && data.cityRegion is string && data.cityRegion.size() >= 2 && data.cityRegion.size() <= 80
+      && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 20 && data.phoneNumber.matches('^\\+?[0-9\\-\\s]{7,20}$')))
+      && data.phoneVerificationStatus in ['provider_not_connected', 'unverified']
+      && data.relationshipIntention in ['serious_connection', 'social_competition', 'creative_collaboration', 'undecided']
+      && data.bio is string && data.bio.size() >= 10 && data.bio.size() <= 500
+      && data.broadcastConsentAccepted == true
+      && data.status in ['draft', 'submitted', 'under_review', 'accepted', 'waitlisted', 'rejected']
+      && (!('reviewNotes' in data) || (data.reviewNotes is string && data.reviewNotes.size() <= 280))
+      && (!('reviewedBy' in data) || isValidId(data.reviewedBy))
+      && (!('submittedAt' in data) || data.submittedAt is timestamp)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSeasonVote(data) {
+      return data.keys().hasAll(['voteId', 'seasonId', 'voterUid', 'candidateUid', 'createdAt'])
+        && data.keys().hasOnly(['voteId', 'seasonId', 'voterUid', 'candidateUid', 'createdAt'])
+        && isValidId(data.voteId)
+        && isValidId(data.seasonId)
+        && isValidId(data.voterUid)
+        && isValidId(data.candidateUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserPreferences(data) {
+      return data.keys().hasAll([
+        'uid', 'profileVisibility', 'broadcastRecordingConsent',
+        'privacyPolicyAccepted', 'notifySeasonUpdates', 'notifyVotingAlerts',
+        'notifyVillaInvites', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'profileVisibility', 'broadcastRecordingConsent',
+        'privacyPolicyAccepted', 'notifySeasonUpdates', 'notifyVotingAlerts',
+        'notifyVillaInvites', 'preferredAvatarPreset', 'preferredOutfitId',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.profileVisibility in ['public_showcase', 'contestants_only', 'private']
+      && data.broadcastRecordingConsent is bool
+      && data.privacyPolicyAccepted is bool
+      && data.notifySeasonUpdates is bool
+      && data.notifyVotingAlerts is bool
+      && data.notifyVillaInvites is bool
+      && (!('preferredAvatarPreset' in data) || (data.preferredAvatarPreset is string && isValidId(data.preferredAvatarPreset) && data.preferredAvatarPreset.size() <= 64))
+      && (!('preferredOutfitId' in data) || (data.preferredOutfitId is string && isValidId(data.preferredOutfitId) && data.preferredOutfitId.size() <= 64))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // 9. Seasons & Public Non-PII Roster
+    match /seasons/{seasonId} {
+      allow get: if isValidId(seasonId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.status in ['draft', 'applications_open', 'active', 'voting', 'completed', 'archived'];
+      allow create: if isValidId(seasonId)
+        && isAdmin()
+        && isValidSeason(incoming())
+        && incoming().seasonId == seasonId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().acceptedParticipantUids.size() == 0
+        && incoming().acceptedRoster.size() == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(seasonId)
+        && isAdmin()
+        && isValidSeason(incoming())
+        && incoming().seasonId == existing().seasonId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'slug', 'status', 'isDevelopmentConfig',
+          'applicationOpenAt', 'applicationCloseAt', 'startsAt', 'endsAt',
+          'maxParticipants', 'acceptedParticipantUids', 'acceptedRoster',
+          'eliminatedParticipantUids', 'votingEnabled', 'votingStatus',
+          'prizeSummary', 'rulesSummary', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 10. Private Season Applications (Owner, Moderator, or Admin only — zero cross-user PII leakage)
+    match /season_applications/{applicationId} {
+      allow get: if isValidId(applicationId) && (
+        isAdmin() ||
+        isModerator() ||
+        (isVerifiedUser() && resource.data.applicantUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || isModerator() || (isVerifiedUser() && resource.data.applicantUid == request.auth.uid);
+      allow create: if isValidId(applicationId)
+        && isVerifiedUser()
+        && isValidSeasonApplication(incoming())
+        && incoming().applicationId == applicationId
+        && incoming().applicantUid == request.auth.uid
+        && applicationId == incoming().seasonId + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/seasons/$(incoming().seasonId))
+        && incoming().status in ['draft', 'submitted']
+        && !('reviewNotes' in incoming())
+        && !('reviewedBy' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(applicationId)
+        && isVerifiedUser()
+        && isValidSeasonApplication(incoming())
+        && incoming().applicationId == existing().applicationId
+        && incoming().seasonId == existing().seasonId
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().applicantUid == request.auth.uid &&
+            !(existing().status in ['accepted', 'rejected']) &&
+            incoming().status in ['draft', 'submitted'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'age', 'cityRegion', 'phoneNumber', 'phoneVerificationStatus',
+              'relationshipIntention', 'bio', 'broadcastConsentAccepted',
+              'status', 'submittedAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().reviewedBy == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewNotes', 'reviewedBy', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 11. Immutable Single-Ballot Votes
+    match /season_votes/{voteId} {
+      allow get: if isValidId(voteId) && (
+        isAdmin() ||
+        isModerator() ||
+        (isVerifiedUser() && resource.data.voterUid == request.auth.uid)
+      );
+      allow list: if isAdmin() || isModerator() || (isVerifiedUser() && resource.data.voterUid == request.auth.uid);
+      allow create: if isValidId(voteId)
+        && isVerifiedUser()
+        && isValidSeasonVote(incoming())
+        && incoming().voteId == voteId
+        && incoming().voterUid == request.auth.uid
+        && voteId == incoming().seasonId + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/seasons/$(incoming().seasonId))
+        && get(/databases/$(database)/documents/seasons/$(incoming().seasonId)).data.votingEnabled == true
+        && get(/databases/$(database)/documents/seasons/$(incoming().seasonId)).data.votingStatus == 'open'
+        && incoming().candidateUid in get(/databases/$(database)/documents/seasons/$(incoming().seasonId)).data.acceptedParticipantUids
+        && !(incoming().candidateUid in get(/databases/$(database)/documents/seasons/$(incoming().seasonId)).data.eliminatedParticipantUids)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 12. Owner-Isolated User Preferences & Consent Settings
+    match /user_preferences/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPreferences(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPreferences(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'profileVisibility', 'broadcastRecordingConsent', 'privacyPolicyAccepted',
+          'notifySeasonUpdates', 'notifyVotingAlerts', 'notifyVillaInvites',
+          'preferredAvatarPreset', 'preferredOutfitId', 'updatedAt'
+        ]);
       allow delete: if false;
     }
   }

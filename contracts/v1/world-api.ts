@@ -1,5 +1,7 @@
 import type { VerifiedActor } from './core-api.ts';
 import type {
+  ParticipantDirectoryEntry,
+  PublicVillaOverview,
   VillaInstance,
   VillaParticipant,
   VillaZoneSpec,
@@ -7,7 +9,13 @@ import type {
 
 export interface IVillaWorldContract {
   listZones(): VillaZoneSpec[];
+  getPublicOverview(authContext?: string): Promise<PublicVillaOverview>;
   listInstances(authContext: string): Promise<VillaInstance[]>;
+  getInstanceDirectory(
+    instanceId: string,
+    actor: VerifiedActor,
+    authContext: string,
+  ): Promise<{ instance: VillaInstance; directory: ParticipantDirectoryEntry[] }>;
   getInstanceWithParticipants(
     instanceId: string,
     actor: VerifiedActor,

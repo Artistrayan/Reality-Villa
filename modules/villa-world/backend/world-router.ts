@@ -17,6 +17,7 @@ import {
   AuditSeverity,
   PermissionScope,
   StandardErrorCode,
+  UserRole,
 } from '../../../shared/types/core.ts';
 import { WORLD_API_VERSION } from '../../../shared/types/world.ts';
 import { VillaWorldService } from './world-service.ts';
@@ -85,6 +86,41 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
     }
   };
 
+  const recordDeniedAudit = async (
+    actor: VerifiedActor,
+    idToken: string,
+    correlationId: string,
+    path: string,
+    summary: string,
+  ): Promise<void> => {
+    try {
+      await core.audit.record(
+        actor,
+        correlationId,
+        {
+          module: 'villa-world',
+          action: 'world_permission_denied',
+          severity: AuditSeverity.WARN,
+          resourceType: 'api_route',
+          resourceId: path || 'world',
+          outcome: 'denied',
+          summary: summary.slice(0, 280),
+        },
+        idToken,
+      );
+    } catch {
+      core.audit.logStructured({
+        module: 'villa-world',
+        action: 'world_permission_denied',
+        severity: 'warn',
+        outcome: 'denied',
+        correlationId,
+        actorUid: actor.uid,
+        resourceId: path || 'world',
+      });
+    }
+  };
+
   const requirePermission =
     (permission: PermissionScope) =>
     async (req: WorldAuthedRequest, res: Response, next: NextFunction): Promise<void> => {
@@ -97,36 +133,49 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
       } catch (error) {
         if (error instanceof PlatformError && error.httpStatus === 403 && req.coreActor && req.coreIdToken) {
           const correlationId = String(res.locals['correlationId'] || IdManager.generateCorrelationId());
-          try {
-            await core.audit.record(
-              req.coreActor,
-              correlationId,
-              {
-                module: 'villa-world',
-                action: 'world_permission_denied',
-                severity: AuditSeverity.WARN,
-                resourceType: 'api_route',
-                resourceId: req.path || 'world',
-                outcome: 'denied',
-                summary: `Denied '${req.coreActor.role}' missing '${permission}' on ${req.method} ${req.path}.`,
-              },
-              req.coreIdToken,
-            );
-          } catch {
-            core.audit.logStructured({
-              module: 'villa-world',
-              action: 'world_permission_denied',
-              severity: 'warn',
-              outcome: 'denied',
-              correlationId,
-              actorUid: req.coreActor.uid,
-              resourceId: req.path || 'world',
-            });
-          }
+          await recordDeniedAudit(
+            req.coreActor,
+            req.coreIdToken,
+            correlationId,
+            req.path || 'world',
+            `Denied '${req.coreActor.role}' missing '${permission}' on ${req.method} ${req.path}.`,
+          );
         }
         next(error);
       }
     };
+
+  const forbidSpectatorAvatarControl = async (
+    req: WorldAuthedRequest,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const actor = req.coreActor;
+      const idToken = req.coreIdToken;
+      if (!actor || !idToken) {
+        throw new PlatformError(StandardErrorCode.UNAUTHORIZED, 401, 'Authentication required.');
+      }
+      if (actor.role === UserRole.SPECTATOR) {
+        const correlationId = String(res.locals['correlationId'] || IdManager.generateCorrelationId());
+        await recordDeniedAudit(
+          actor,
+          idToken,
+          correlationId,
+          req.path || 'world',
+          `Spectator '${actor.uid}' blocked from participant avatar control on ${req.method} ${req.path}.`,
+        );
+        throw new PlatformError(
+          StandardErrorCode.FORBIDDEN,
+          403,
+          'Spectator accounts are read-only and cannot control a Villa participant avatar.',
+        );
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
 
   router.get('/health', (_req: Request, res: Response) => {
     const correlationId = String(res.locals['correlationId']);
@@ -151,7 +200,7 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
         title: `${publicCfg.brandName} — Villa World & Multiplayer API`,
         version: WORLD_API_VERSION,
         description:
-          'Authoritative Stage 2 endpoints for 7 Villa spatial zones, Dedicated Server rooms/instances, and player online/offline presence.',
+          'Authoritative endpoints for 7 Villa spatial zones, Dedicated Server rooms/instances, non-PII spectator directory, and player online/offline presence.',
       },
       servers: [{ url: '/api/v1/world' }],
       components: {
@@ -161,6 +210,12 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
       },
       paths: {
         '/health': { get: { summary: 'Villa World module liveness', responses: { '200': { description: 'OK' } } } },
+        '/public-overview': {
+          get: {
+            summary: 'Public non-PII 7-zone architectural overview and room status',
+            responses: { '200': { description: 'Public overview' } },
+          },
+        },
         '/zones': {
           get: {
             summary: 'List authoritative 7 Villa spatial zones and streaming groups',
@@ -187,6 +242,13 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
             responses: { '200': { description: 'Instance details' }, '404': { description: 'Not found' } },
           },
         },
+        '/instances/{instanceId}/directory': {
+          get: {
+            summary: 'Non-PII participant directory for Spectator and Participant views',
+            security: [{ bearerAuth: [] }],
+            responses: { '200': { description: 'Directory entries' }, '404': { description: 'Not found' } },
+          },
+        },
         '/instances/{instanceId}/state': {
           patch: {
             summary: 'Transition room lifecycle status or dedicated server endpoint',
@@ -196,9 +258,9 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
         },
         '/instances/{instanceId}/join': {
           post: {
-            summary: 'Register authenticated participant join and online presence',
+            summary: 'Register authenticated participant join and online presence (non-spectator)',
             security: [{ bearerAuth: [] }],
-            responses: { '200': { description: 'Joined instance' }, '409': { description: 'Full or closed' } },
+            responses: { '200': { description: 'Joined instance' }, '403': { description: 'Spectator blocked' }, '409': { description: 'Full or closed' } },
           },
         },
         '/instances/{instanceId}/heartbeat': {
@@ -217,6 +279,25 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
         },
       },
     });
+  });
+
+  router.get('/public-overview', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const correlationId = String(res.locals['correlationId']);
+      let idToken: string | undefined;
+      if (req.headers.authorization?.startsWith('Bearer ')) {
+        try {
+          const verified = await core.identity.verifyBearerToken(req.headers.authorization);
+          idToken = verified.idToken;
+        } catch {
+          idToken = undefined;
+        }
+      }
+      const overview = await world.getPublicOverview(idToken);
+      sendSuccess(res, 200, overview, correlationId);
+    } catch (error) {
+      next(error);
+    }
   });
 
   router.get(
@@ -272,6 +353,26 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
         );
 
         sendSuccess(res, 201, created, correlationId);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get(
+    '/instances/:instanceId/directory',
+    requireAuth,
+    requirePermission(PermissionScope.PLATFORM_READ),
+    async (req: WorldAuthedRequest, res: Response, next: NextFunction) => {
+      try {
+        const correlationId = String(res.locals['correlationId']);
+        const instanceId = String(req.params['instanceId'] || '');
+        const result = await world.getInstanceDirectory(
+          instanceId,
+          req.coreActor!,
+          req.coreIdToken!,
+        );
+        sendSuccess(res, 200, result, correlationId);
       } catch (error) {
         next(error);
       }
@@ -344,6 +445,7 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
     mutationLimiter,
     requireAuth,
     requirePermission(PermissionScope.IDENTITY_SELF_WRITE),
+    forbidSpectatorAvatarControl,
     async (req: WorldAuthedRequest, res: Response, next: NextFunction) => {
       try {
         const correlationId = String(res.locals['correlationId']);
@@ -388,6 +490,7 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
     '/instances/:instanceId/heartbeat',
     requireAuth,
     requirePermission(PermissionScope.IDENTITY_SELF_WRITE),
+    forbidSpectatorAvatarControl,
     async (req: WorldAuthedRequest, res: Response, next: NextFunction) => {
       try {
         const correlationId = String(res.locals['correlationId']);
@@ -440,6 +543,19 @@ export function createWorldModuleRouter(core: CorePlatformContainer): WorldModul
             actor,
             permission: PermissionScope.SERVICE_HEALTH_PROBE,
           });
+        } else if (actor.role === UserRole.SPECTATOR) {
+          await recordDeniedAudit(
+            actor,
+            idToken,
+            correlationId,
+            req.path || 'world',
+            `Spectator '${actor.uid}' blocked from participant leave control.`,
+          );
+          throw new PlatformError(
+            StandardErrorCode.FORBIDDEN,
+            403,
+            'Spectator accounts do not have participant sessions.',
+          );
         }
 
         const result = await world.leaveInstance(actor, instanceId, requestedTargetUid, idToken);

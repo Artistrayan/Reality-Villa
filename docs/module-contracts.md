@@ -39,12 +39,31 @@ Every module depends only on `contracts/v1/core-api.ts`, `shared/types/core.ts`,
 - `IVillaWorldContract`: Server-authoritative room/instance management, 7-zone catalog, and online/offline presence tracking over `ICoreStorageProvider`.
 - `GET /api/v1/world/health` — Villa World module liveness and zone count
 - `GET /api/v1/world/openapi.json` — OpenAPI 3.1 contract specification
-- `GET /api/v1/world/zones` — Authoritative 7 Villa zones and streaming groups
+- `GET /api/v1/world/public-overview` — Public non-PII 7-zone architecture overview and WebRTC stream status (`not_connected`)
+- `GET /api/v1/world/zones` — Authoritative 7 Villa zones and streaming groups (authenticated)
 - `GET /api/v1/world/instances` — List active/available rooms (`PLATFORM_READ`)
 - `POST /api/v1/world/instances` — Create/register Dedicated Server room (`operator`/`admin`)
 - `GET /api/v1/world/instances/:instanceId` — Retrieve room metadata and participant presence
+- `GET /api/v1/world/instances/:instanceId/directory` — Non-PII online/offline directory for Spectators and Participants
 - `PATCH /api/v1/world/instances/:instanceId/state` — Transition room lifecycle (`provisioning`, `active`, `draining`, `closed`)
-- `POST /api/v1/world/instances/:instanceId/join` — Register authenticated participant join and online presence
-- `POST /api/v1/world/instances/:instanceId/heartbeat` — Report active spatial zone and presence heartbeat
+- `POST /api/v1/world/instances/:instanceId/join` — Register authenticated non-spectator participant join and online presence
+- `POST /api/v1/world/instances/:instanceId/heartbeat` — Report active spatial zone and presence heartbeat (non-spectator)
 - `POST /api/v1/world/instances/:instanceId/leave` — Mark participant offline on disconnect or operator kick
+
+## Stage 3 Seasons, Admission, Voting & Account Contracts (`contracts/v1/seasons-api.ts`, `/api/v1/seasons`)
+- `ISeasonManagementContract` & `IAccountPreferencesContract` over `ICoreStorageProvider`
+- `GET /api/v1/seasons/health` — Seasons module health and SMS verification provider status (`not_connected`)
+- `GET /api/v1/seasons/openapi.json` — OpenAPI 3.1 contract specification
+- `GET /api/v1/seasons/public` — Public non-PII active/archived seasons summary
+- `GET /api/v1/seasons` — Authenticated season list
+- `PUT /api/v1/seasons/:seasonId` — Create or update season configuration (`admin`)
+- `GET /api/v1/seasons/:seasonId/roster` — Non-PII accepted & eliminated participant roster
+- `GET /api/v1/seasons/:seasonId/my-application` — Caller's own application status tracker
+- `POST /api/v1/seasons/:seasonId/apply` — Save draft or submit season application (enforces age >= 18 and explicit consent)
+- `GET /api/v1/seasons/:seasonId/applications` — List season applications (`admin`/`moderator` only)
+- `PATCH /api/v1/seasons/:seasonId/applications/:applicantUid/decision` — Review and admit/waitlist/reject applicant (`admin`)
+- `POST /api/v1/seasons/:seasonId/vote` — Cast single verified ballot per season
+- `GET /api/v1/seasons/:seasonId/votes/summary` — Caller ballot receipt and tallies
+- `GET /api/v1/seasons/account/me` — User preferences and real participation history
+- `PUT /api/v1/seasons/account/preferences` — Update privacy, broadcast consent, and notification preferences
 

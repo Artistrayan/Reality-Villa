@@ -1,12 +1,17 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "5.4",
+	"EngineAssociation": "5.9",
 	"Category": "SocialMultiplayer",
-	"Description": "Reality Villa — UE 5.4 Server-Authoritative Multiplayer & Spatial World Module",
+	"Description": "Reality Villa — UE 5.9 Server-Authoritative Multiplayer & Spatial World Module",
 	"Modules": [
 		{
 			"Name": "RealityVilla",
 			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "RealityVillaServer",
+			"Type": "ServerOnly",
 			"LoadingPhase": "Default"
 		}
 	],
