@@ -208,7 +208,7 @@ function SafeImage({
 
   return (
     <img
-      src={src}
+      src={src.startsWith('/') ? `${import.meta.env.BASE_URL}${src.slice(1)}` : src}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
