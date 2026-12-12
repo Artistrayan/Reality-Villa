@@ -6,7 +6,7 @@ const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Application root element #root was not found.');
 const root = createRoot(rootElement);
 
-function renderStartupError(error: unknown) {
+function renderStartupError(target: HTMLElement, error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   const panel = document.createElement('main');
   panel.style.cssText = 'min-height:100vh;padding:24px;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#f8fafc;font-family:system-ui,sans-serif;';
@@ -25,7 +25,7 @@ function renderStartupError(error: unknown) {
   reload.addEventListener('click', () => window.location.reload());
   content.append(title, detail, reload);
   panel.append(content);
-  rootElement.replaceChildren(panel);
+  target.replaceChildren(panel);
   console.error('[Reality Villa startup]', error);
 }
 
@@ -37,7 +37,7 @@ async function bootstrap() {
     const { default: App } = await import('./App.tsx');
     root.render(<ErrorBoundary><App /></ErrorBoundary>);
   } catch (error) {
-    renderStartupError(error);
+    renderStartupError(rootElement, error);
   }
 }
 void bootstrap();
