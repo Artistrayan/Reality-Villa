@@ -1,7 +1,9 @@
-import { ArrowRight, Compass, Eye, ShieldCheck, Sparkles, UserCheck } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Compass, Eye, ShieldCheck, Sparkles, UserCheck, Box } from 'lucide-react';
 import type { SeasonRecord } from '../../../shared/types/seasons.ts';
 import type { PublicVillaOverview } from '../../../shared/types/world.ts';
 import { VILLA_AERIAL_IMAGE, VILLA_HERO_IMAGE, ZONE_VISUAL_PROFILES } from './villa-assets.ts';
+import { Villa3DViewer } from './Villa3DViewer.tsx';
 
 export type ProductScreenKey =
   | 'entrance'
@@ -32,12 +34,15 @@ export function MainEntranceView({
   onNavigate: (screen: ProductScreenKey) => void;
   onSignIn: () => void;
 }) {
+  const [show3DPreview, setShow3DPreview] = useState(false);
   const activeSeason = publicSeasons[0] ?? null;
   const zones = publicOverview?.zones ?? [];
   const activeRoomsCount = publicOverview?.publicInstances.length ?? 0;
 
   return (
     <div className="space-y-10">
+      {show3DPreview && <Villa3DViewer onClose={() => setShow3DPreview(false)} />}
+
       {/* Full-Bleed Architectural Entrance Hero */}
       <section className="relative rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-950 text-white min-h-[460px] lg:min-h-[540px] flex items-end">
         <img
@@ -66,11 +71,20 @@ export function MainEntranceView({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
+                onClick={() => setShow3DPreview(true)}
+                className="min-h-[44px] px-5 py-2.5 text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap shadow-lg"
+              >
+                <Box className="w-4 h-4" />
+                <span>🚀 Enter 3D Villa Explorer</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onNavigate('world')}
-                className="min-h-[44px] px-5 py-2.5 text-sm font-semibold bg-amber-600 hover:bg-amber-500 text-white rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2.5 text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 rounded-xl transition-colors inline-flex items-center gap-2 whitespace-nowrap"
               >
                 <Compass className="w-4 h-4" />
-                <span>Enter the Villa</span>
+                <span>Villa Schematic</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 

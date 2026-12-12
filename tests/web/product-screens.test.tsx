@@ -175,7 +175,7 @@ describe('Reality Villa Interactive Web Screens (SSR Render & Truthful State)', 
     );
 
     expect(html).toContain('Step Inside Reality Villa');
-    expect(html).toContain('Enter the Villa');
+    expect(html).toContain('🚀 Enter 3D Villa Explorer');
     expect(html).toContain('Participant Access');
     expect(html).toContain('Spectator Access');
     expect(html).toContain('Reality Villa Season 01');
