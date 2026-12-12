@@ -19,3 +19,13 @@
 - WCAG AA contrast verification across both Light and Dark themes.
 - Zero broken images (`referrerPolicy="no-referrer"` + styled fallback containers).
 - Every UI action wired to a real handler and live `/api/v1/core/*` backend call.
+
+
+## 4. Unreal Engine 5.9 Production Baseline
+
+- Intended engine baseline: Unreal Engine 5.9; no committed `modules/villa-world/*.uproject` exists yet, so this is a new project baseline rather than an in-place migration.
+- Use C++ for authoritative gameplay/networking and stable runtime systems; use Blueprint for reviewed content logic and iteration.
+- Unreal MCP and expanded Python editor APIs may automate editor tasks, but all generated changes must be diff-reviewed, validated, and committed through Git.
+- Experimental/Beta UE 5.9 features (Unreal MCP toolsets, Unreal Canvas, Gaussian Splats, Dynamic Wind, GaiA/Guided Animation, Unreal Animation Framework, Web target) are optional and must not be required for core gameplay or release builds.
+- Required gates before declaring UE 5.9 adopted: compile Game + Server targets, package/start Linux Dedicated Server, package/install Android build on a physical device, run two-client replication tests, and complete a 20-minute Android thermal/performance test.
+- The existing React/Vite web application remains the web spectator/admin surface until the experimental UE Web target independently passes browser, payload, memory, mobile GPU, touch, networking, and security gates.
