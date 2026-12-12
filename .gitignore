@@ -13,3 +13,33 @@ modules/android-client/local.properties
 modules/android-client/**/build/
 modules/android-client/app/google-services.json
 
+
+
+# Unreal Engine generated files
+**/Binaries/
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+**/.vs/
+**/.idea/
+**/Build/
+**/*.sln
+**/*.xcodeproj
+**/*.xcworkspace
+*.opensdf
+*.sdf
+*.suo
+*.user
+*.userprefs
+*.VC.db
+*.VC.VC.opendb
+
+# Unreal packaged outputs
+*.pak
+*.utoc
+*.ucas
+*.ipa
+*.apk
+*.aab
+*.so
+*.debug
