@@ -18,38 +18,45 @@ AVillaArchitectureBuilder::AVillaArchitectureBuilder()
 	bReplicates = false;
 
 	VillaRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VillaRoot"));
+	VillaRoot->SetMobility(EComponentMobility::Static);
 	RootComponent = VillaRoot;
 
 	FoliageTrunkISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FoliageTrunkISM"));
 	FoliageTrunkISM->SetupAttachment(VillaRoot);
+	FoliageTrunkISM->SetMobility(EComponentMobility::Static);
 	FoliageTrunkISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	FoliageTrunkISM->SetCollisionProfileName(TEXT("BlockAll"));
 	FoliageTrunkISM->SetCullDistances(2500, 6500);
 
 	FoliageCanopyISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("FoliageCanopyISM"));
 	FoliageCanopyISM->SetupAttachment(VillaRoot);
+	FoliageCanopyISM->SetMobility(EComponentMobility::Static);
 	FoliageCanopyISM->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	FoliageCanopyISM->SetCullDistances(2500, 6500);
 
 	HedgeAndPlanterISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("HedgeAndPlanterISM"));
 	HedgeAndPlanterISM->SetupAttachment(VillaRoot);
+	HedgeAndPlanterISM->SetMobility(EComponentMobility::Static);
 	HedgeAndPlanterISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	HedgeAndPlanterISM->SetCollisionProfileName(TEXT("BlockAll"));
 	HedgeAndPlanterISM->SetCullDistances(2500, 6500);
 
 	TimberSlatISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("TimberSlatISM"));
 	TimberSlatISM->SetupAttachment(VillaRoot);
+	TimberSlatISM->SetMobility(EComponentMobility::Static);
 	TimberSlatISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	TimberSlatISM->SetCollisionProfileName(TEXT("BlockAll"));
 	TimberSlatISM->SetCullDistances(3000, 7000);
 
 	GardenSteppingStoneISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("GardenSteppingStoneISM"));
 	GardenSteppingStoneISM->SetupAttachment(VillaRoot);
+	GardenSteppingStoneISM->SetMobility(EComponentMobility::Static);
 	GardenSteppingStoneISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	GardenSteppingStoneISM->SetCollisionProfileName(TEXT("BlockAll"));
 
 	BollardPostISM = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("BollardPostISM"));
 	BollardPostISM->SetupAttachment(VillaRoot);
+	BollardPostISM->SetMobility(EComponentMobility::Static);
 	BollardPostISM->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	BollardPostISM->SetCollisionProfileName(TEXT("BlockAll"));
 	BollardPostISM->SetCullDistances(2000, 5500);
@@ -648,6 +655,10 @@ void AVillaArchitectureBuilder::SpawnDoor(
 	float HeightCm,
 	bool bStartOpen)
 {
+	if (!HasAuthority())
+	{
+		return;
+	}
 	if (UWorld* World = GetWorld())
 	{
 		FActorSpawnParameters Params;
@@ -666,6 +677,10 @@ void AVillaArchitectureBuilder::SpawnProp(
 	const FString& Title,
 	bool bInitialActive)
 {
+	if (!HasAuthority())
+	{
+		return;
+	}
 	if (UWorld* World = GetWorld())
 	{
 		FActorSpawnParameters Params;
@@ -709,7 +724,7 @@ void AVillaArchitectureBuilder::BuildDoorsLightingAndZoneVolumes()
 			LightingController = *It;
 			break;
 		}
-		if (!LightingController)
+		if (!LightingController && HasAuthority())
 		{
 			FActorSpawnParameters Params;
 			Params.Owner = this;

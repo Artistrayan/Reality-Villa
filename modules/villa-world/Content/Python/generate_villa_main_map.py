@@ -112,11 +112,56 @@ def load_cpp_class(class_path):
     return cls
 
 
+def get_editor_world():
+    try:
+        ue_sub = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+        if ue_sub:
+            return ue_sub.get_editor_world()
+    except Exception:
+        pass
+    return unreal.EditorLevelLibrary.get_editor_world()
+
+
+def verify_reopened_level(map_path, actor_sub):
+    level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    if not unreal.EditorAssetLibrary.does_asset_exist(map_path):
+        raise RuntimeError(f"Saved level asset missing after generation: {map_path}")
+
+    # Switch to a transient blank map first so load_level forces a real reload of Villa_Main.umap from disk
+    try:
+        unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    except Exception:
+        pass
+
+    if not level_sub.load_level(map_path):
+        raise RuntimeError(f"Failed to reopen generated level {map_path}")
+
+    actors = actor_sub.get_all_level_actors()
+    class_names = {actor.get_class().get_name() for actor in actors if actor}
+    required_classes = {
+        "VillaLightingController",
+        "VillaArchitectureBuilder",
+        "PlayerStart",
+        "NavMeshBoundsVolume",
+    }
+    missing = sorted(required_classes - class_names)
+    if missing:
+        raise RuntimeError(f"Reopened level {map_path} is missing required actors: {missing}")
+
+    unreal.log(
+        f"Reality Villa: Reopen verification passed for {map_path}. "
+        f"Actor classes present: {sorted(class_names)}"
+    )
+
+
 def generate_villa_main_level():
     level_sub = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     actor_sub = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
     map_path = "/Game/Maps/Villa_Main"
+    if unreal.EditorAssetLibrary.does_asset_exist(map_path):
+        unreal.EditorAssetLibrary.delete_asset(map_path)
+
     if not level_sub.new_level(map_path):
         raise RuntimeError(f"Failed to create new level at {map_path}")
 
@@ -142,11 +187,11 @@ def generate_villa_main_level():
         unreal.Rotator(0.0, 0.0, 0.0),
     )
     if nav_vol:
-        nav_vol.set_actor_scale3D(unreal.Vector(48.0, 36.0, 8.0))
+        nav_vol.set_actor_scale3d(unreal.Vector(48.0, 36.0, 8.0))
         nav_vol.set_actor_label("NavMeshBounds_VillaCompound")
 
     # Build NavMesh & Save Villa_Main.umap
-    editor_world = unreal.EditorLevelLibrary.get_editor_world()
+    editor_world = get_editor_world()
     if editor_world:
         nav_sys = unreal.NavigationSystemV1.get_navigation_system(editor_world)
         if nav_sys:
@@ -155,10 +200,13 @@ def generate_villa_main_level():
     if not level_sub.save_current_level():
         raise RuntimeError(f"Failed to save {map_path}")
 
-    unreal.log("Reality Villa: Successfully generated Content/Materials/*.uasset and Content/Maps/Villa_Main.umap")
+    verify_reopened_level(map_path, actor_sub)
+    unreal.log("Reality Villa: Successfully generated and verified Content/Materials/*.uasset and Content/Maps/Villa_Main.umap")
 
 
 def main():
+    engine_ver = unreal.SystemLibrary.get_engine_version()
+    unreal.log(f"Reality Villa: Running asset generator on Unreal Engine {engine_ver}")
     ensure_content_folders()
     generate_materials()
     generate_villa_main_level()

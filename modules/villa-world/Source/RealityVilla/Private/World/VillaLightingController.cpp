@@ -22,7 +22,8 @@ AVillaLightingController::AVillaLightingController()
 	SunDirectionalLight->SetIntensity(7.5f);
 	SunDirectionalLight->SetLightColor(FLinearColor(1.0f, 0.94f, 0.85f, 1.0f));
 	SunDirectionalLight->SetRelativeRotation(FRotator(-38.0f, -42.0f, 0.0f));
-	SunDirectionalLight->CastShadows = true;
+	SunDirectionalLight->SetCastShadows(true);
+	SunDirectionalLight->SetAtmosphereSunLight(true);
 	SunDirectionalLight->DynamicShadowDistanceMovableLight = 7000.0f;
 	SunDirectionalLight->DynamicShadowCascades = 2;
 

@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Eye, Lock, MonitorSmartphone, UserCheck } from 'lucide-react';
+import { Eye, Lock, MonitorSmartphone, UserCheck, Box } from 'lucide-react';
 import { VillaZoneId, type PublicVillaOverview, type VillaZoneSpec } from '../../../shared/types/world.ts';
 import type { ProductScreenKey } from './MainEntranceView.tsx';
 import { VillaZoneSchematic } from './VillaZoneSchematic.tsx';
 import { ZONE_VISUAL_PROFILES } from './villa-assets.ts';
+import { Villa3DViewer } from './Villa3DViewer.tsx';
 
 const QUALITY_TIERS = [
   {
@@ -45,6 +46,7 @@ export function VillaWorldView({
 }) {
   const [selectedTier, setSelectedTier] = useState<'Low' | 'Medium' | 'High'>('Medium');
   const [privateNotice, setPrivateNotice] = useState(false);
+  const [show3DPreview, setShow3DPreview] = useState(false);
 
   const zones: VillaZoneSpec[] = overview?.zones ?? [];
   const activeZone = zones.find((z) => z.zoneId === selectedZoneId) ?? zones[0];
@@ -53,19 +55,27 @@ export function VillaWorldView({
 
   return (
     <div className="space-y-8">
+      {show3DPreview && <Villa3DViewer onClose={() => setShow3DPreview(false)} initialZoneId={selectedZoneId} />}
+
       {/* Honest Web-Based Preview Notice */}
       <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="text-xs font-mono font-semibold text-amber-900 dark:text-amber-300">
-            Web-Based Design Preview (UE 5.9 3D Scene Pending Build)
+            Interactive 3D Browser Preview (Three.js Samsung Galaxy A34 Optimized)
           </div>
           <p className="text-xs text-amber-900/90 dark:text-amber-200/90">
-            Inspecting the 7 authoritative Unreal Engine 5.9 level streaming zones stored in{' '}
-            <span className="font-mono">modules/villa-world/</span>. Real-time 3D rendering
-            executes in the packaged UE 5.9 Android/Desktop client once compiled on a Cloud runner.
+            Explore all 7 authoritative Unreal Engine 5.9 level streaming zones in real-time 3D right in your browser.
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShow3DPreview(true)}
+            className="min-h-[40px] px-4 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-lg inline-flex items-center gap-1.5 shadow-md"
+          >
+            <Box className="w-4 h-4" />
+            <span>Enter 3D Browser Preview</span>
+          </button>
           <button
             type="button"
             onClick={() => onNavigate('participant')}

@@ -17,7 +17,10 @@ if ! command -v "$UE_EDITOR_CMD" >/dev/null 2>&1; then
 fi
 
 echo "Building RealityVillaEditor module..."
-"${UE_EDITOR_CMD%/*}/../../Build/BatchFiles/Linux/Build.sh" RealityVillaEditor Linux Development -Project="$UPROJECT" -WaitMutex -FromMsBuild || true
+"${UE_EDITOR_CMD%/*}/../../Build/BatchFiles/Linux/Build.sh" RealityVillaEditor Linux Development -Project="$UPROJECT" -WaitMutex -FromMsBuild
 
 echo "Generating Content/Materials/*.uasset and Content/Maps/Villa_Main.umap..."
 "$UE_EDITOR_CMD" "$UPROJECT" -run=pythonscript -script="$PY_SCRIPT" -nop4 -unattended -stdout -FullStdOutLogOutput
+
+test -s "$VILLA_DIR/Content/Maps/Villa_Main.umap"
+echo "Verified native map asset: $VILLA_DIR/Content/Maps/Villa_Main.umap"

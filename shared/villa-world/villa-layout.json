@@ -1,0 +1,114 @@
+{
+  "version": "1.0.0",
+  "project": "Reality Villa",
+  "engineTarget": "Unreal Engine 5.9",
+  "estateDimensions": {
+    "lengthCm": 4500,
+    "widthCm": 3400,
+    "boundsMin": [-1750, -1790, -28],
+    "boundsMax": [2800, 1660, 405]
+  },
+  "spawnTransform": {
+    "locationCm": [-1240, 0, 96],
+    "rotationDeg": [0, 0, 0],
+    "zoneId": "living_lounge",
+    "roomName": "1. Main Entrance & Reception"
+  },
+  "zones": [
+    {
+      "zoneId": "living_lounge",
+      "displayName": "1. Main Entrance & Reception",
+      "streamingGroup": "Group_Arrival",
+      "anchorCm": { "x": -1240, "y": 0, "z": 96 },
+      "boundsRadiusCm": 650,
+      "mobileCullDistanceCm": 4500,
+      "lightingProfile": "Daylight Portico / Warm 2700K Accent",
+      "interactiveNodes": ["Reception Concierge Desk", "Arrival Portico", "Security Checkpoint"],
+      "cameraPresets": ["Portico View", "Entrance Perspective", "Reception Angle"]
+    },
+    {
+      "zoneId": "living_lounge",
+      "displayName": "2. Main Living Room",
+      "streamingGroup": "Group_CoreInterior",
+      "anchorCm": { "x": 100, "y": 0, "z": 0 },
+      "boundsRadiusCm": 800,
+      "mobileCullDistanceCm": 5000,
+      "lightingProfile": "Panoramic Glass Daylight / Hearth Fireplace",
+      "interactiveNodes": ["L-Shape Sectional Sofa", "Fireplace Hearth", "Glass Sliding Doors"],
+      "cameraPresets": ["Living Center", "Terrace Overview", "Sofa Angle"]
+    },
+    {
+      "zoneId": "open_kitchen",
+      "displayName": "3. Kitchen & Dining Area",
+      "streamingGroup": "Group_CoreInterior",
+      "anchorCm": { "x": 300, "y": 1060, "z": 0 },
+      "boundsRadiusCm": 750,
+      "mobileCullDistanceCm": 5000,
+      "lightingProfile": "Neutral 3500K Task Lighting / Pendant Brass",
+      "interactiveNodes": ["Marble Kitchen Island", "Espresso Bar", "8-Seat Dining Table"],
+      "cameraPresets": ["Island View", "Dining Center", "Kitchen View"]
+    },
+    {
+      "zoneId": "pool_deck",
+      "displayName": "4. Garden & Swimming Pool",
+      "streamingGroup": "Group_Exterior",
+      "anchorCm": { "x": 1425, "y": 200, "z": 0 },
+      "boundsRadiusCm": 950,
+      "mobileCullDistanceCm": 6000,
+      "lightingProfile": "Direct Sun Daylight / Night Underwater LED Glow",
+      "interactiveNodes": ["Recessed Pool Basin", "Poolside Loungers", "Firepit Lounge"],
+      "cameraPresets": ["Pool Overview", "Cypress Garden", "Sun Deck"]
+    },
+    {
+      "zoneId": "terrace",
+      "displayName": "5. Bedrooms & Private Suites",
+      "streamingGroup": "Group_PrivateWing",
+      "anchorCm": { "x": -1080, "y": -1120, "z": 0 },
+      "boundsRadiusCm": 700,
+      "mobileCullDistanceCm": 4000,
+      "lightingProfile": "Private Suited Warm Ambient / Privacy Shielded",
+      "interactiveNodes": ["Master Suite Bed", "Guest Suite Bed", "Wardrobe Suite"],
+      "cameraPresets": ["Master Suite", "Guest Suite", "Private Corridor"]
+    },
+    {
+      "zoneId": "entertainment_lounge",
+      "displayName": "6. Conversation & Social Lounge",
+      "streamingGroup": "Group_CoreInterior",
+      "anchorCm": { "x": -900, "y": 1000, "z": 0 },
+      "boundsRadiusCm": 750,
+      "mobileCullDistanceCm": 4500,
+      "lightingProfile": "Acoustic Slat Soft Warm / Media Wall Glow",
+      "interactiveNodes": ["Social Media Wall", "U-Shaped Lounge Sofas", "Timber Slats"],
+      "cameraPresets": ["Lounge Center", "Media Wall View", "Social Circle"]
+    },
+    {
+      "zoneId": "garden",
+      "displayName": "7. Outdoor Recreation Area",
+      "streamingGroup": "Group_Exterior",
+      "anchorCm": { "x": 1280, "y": -1150, "z": 0 },
+      "boundsRadiusCm": 900,
+      "mobileCullDistanceCm": 6000,
+      "lightingProfile": "Pergola Filtered Sun / Bollard Accent Lights",
+      "interactiveNodes": ["Recreation Court Table", "Pergola Louvers", "Outdoor Beverage Bar"],
+      "cameraPresets": ["Pergola View", "Recreation Table", "Garden Walkway"]
+    }
+  ],
+  "structuralElements": {
+    "wallThicknessCm": 24,
+    "wallHeightCm": 360,
+    "floorSlabDepthCm": 24
+  },
+  "doors": [
+    { "label": "Main Living Glass Doors", "style": "DoubleSwingGlass", "widthCm": 260, "heightCm": 260, "location": [-388, 0, 0] },
+    { "label": "Social Lounge Acoustic Doors", "style": "SlidingDoubleGlass", "widthCm": 260, "heightCm": 260, "location": [-388, 1010, 0] },
+    { "label": "Private Suite Door", "style": "HingedSingle", "widthCm": 200, "heightCm": 260, "location": [-290, -538, 0] },
+    { "label": "Pool Terrace Glass Sliders", "style": "SlidingDoubleGlass", "widthCm": 440, "heightCm": 260, "location": [588, 0, 0] },
+    { "label": "Dining Patio Sliders", "style": "SlidingDoubleGlass", "widthCm": 300, "heightCm": 260, "location": [588, 970, 0] }
+  ],
+  "pool": {
+    "center": [1425, 200, 0],
+    "lengthXCm": 750,
+    "widthYCm": 800,
+    "depthCm": 150
+  }
+}

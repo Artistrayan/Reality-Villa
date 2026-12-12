@@ -49,7 +49,9 @@ void AVillaPlayerController::BeginPlay()
 		}
 	}
 
+#if PLATFORM_ANDROID || PLATFORM_IOS
 	BuildAndroidTouchInterface();
+#endif
 	CreateAndShowHud();
 
 	// Desktop defaults to mouse-look capture; touch platforms keep touch cursor responsive

@@ -105,7 +105,7 @@ void AVillaDoorActor::RebuildDoorGeometry()
 		Comp->SetRelativeScale3D(Scale);
 		Comp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		Comp->SetCollisionProfileName(TEXT("BlockAll"));
-		Comp->SetMobility(EComponentMobility::Static);
+		Comp->SetMobility(EComponentMobility::Movable);
 		if (Mat)
 		{
 			Comp->SetMaterial(0, Mat);

@@ -97,5 +97,29 @@ bool FVillaPhase2ArchitecturalLayoutTest::RunTest(const FString& Parameters)
 		AVillaArchitectureBuilder::GetArchitecturalRoomForLocation(FVector(1300.0f, -1100.0f, 100.0f)),
 		EVillaArchitecturalRoom::OutdoorRecreationArea);
 
+	const EVillaArchitecturalRoom AllRooms[] = {
+		EVillaArchitecturalRoom::MainEntranceAndReception,
+		EVillaArchitecturalRoom::MainLivingRoom,
+		EVillaArchitecturalRoom::KitchenAndDining,
+		EVillaArchitecturalRoom::GardenAndSwimmingPool,
+		EVillaArchitecturalRoom::BedroomsAndPrivateSuites,
+		EVillaArchitecturalRoom::ConversationAndSocialLounge,
+		EVillaArchitecturalRoom::OutdoorRecreationArea
+	};
+	for (const EVillaArchitecturalRoom Room : AllRooms)
+	{
+		TestFalse(TEXT("Room display name must not be empty"), AVillaArchitectureBuilder::GetRoomDisplayName(Room).IsEmpty());
+		const EVillaZoneId ApiZone = AVillaArchitectureBuilder::MapRoomToApiZone(Room);
+		TestTrue(TEXT("Mapped API zone must be within valid enum bounds"),
+			static_cast<uint8>(ApiZone) <= static_cast<uint8>(EVillaZoneId::EntertainmentLounge));
+	}
+
+	TestEqual(TEXT("Low tier screen percentage must clamp to 70"),
+		UVillaGraphicsSettingsSubsystem::GetScreenPercentageForTier(EVillaQualityTier::Low), 70.0f);
+	TestEqual(TEXT("Medium tier screen percentage must clamp to 85"),
+		UVillaGraphicsSettingsSubsystem::GetScreenPercentageForTier(EVillaQualityTier::Medium), 85.0f);
+	TestEqual(TEXT("High tier screen percentage must clamp to 100"),
+		UVillaGraphicsSettingsSubsystem::GetScreenPercentageForTier(EVillaQualityTier::High), 100.0f);
+
 	return true;
 }

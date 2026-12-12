@@ -84,11 +84,9 @@ TSharedRef<SWidget> UVillaExplorationHudWidget::RebuildWidget()
 			BtnSprint->OnClicked.AddDynamic(this, &UVillaExplorationHudWidget::HandleSprintClicked);
 			AddActionButton(BtnSprint);
 		}
-		if (UButton* BtnEntrance = CreateHudButton(TEXT("BtnEntrance"), TEXT("Entrance [H]"), QualityBtnLabel))
+		UTextBlock* EntranceLabel = nullptr;
+		if (UButton* BtnEntrance = CreateHudButton(TEXT("BtnEntrance"), TEXT("Entrance [H]"), EntranceLabel))
 		{
-			UTextBlock* Unused = QualityBtnLabel;
-			if (Unused) { Unused->SetText(FText::FromString(TEXT("Entrance [H]"))); }
-			QualityBtnLabel = nullptr;
 			BtnEntrance->OnClicked.AddDynamic(this, &UVillaExplorationHudWidget::HandleEntranceClicked);
 			AddActionButton(BtnEntrance);
 		}

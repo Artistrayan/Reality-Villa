@@ -1,16 +1,24 @@
 name: Cloud Build — Unreal Engine 5.9 (Manual Self-Hosted Runner)
 
 # Manual dispatch only. This workflow never provisions or starts paid cloud compute.
-# A user-approved self-hosted runner and a real UE5 project are prerequisites.
+# Requires a manually configured self-hosted runner labeled:
+#   self-hosted, unreal-engine-5.9
 
 on:
   workflow_dispatch:
     inputs:
+      execution_mode:
+        description: "How UE 5.9 is provided on the self-hosted runner"
+        type: choice
+        options:
+          - native-ue5-root
+          - epic-ghcr-container
+        default: native-ue5-root
       ue_container_tag:
-        description: "Epic Games UE 5.9 container tag on ghcr.io/epicgames/unreal-engine; confirm tag availability before dispatch"
+        description: "Epic Games UE 5.9 container tag (only used when execution_mode=epic-ghcr-container)"
         type: string
         default: "dev-5.9"
-        required: true
+        required: false
       build_target:
         description: "Target package to build"
         type: choice
@@ -26,6 +34,10 @@ on:
           - Development
           - Shipping
         default: Development
+      regenerate_native_assets:
+        description: "Run Content/Python/generate_villa_main_map.py to generate and verify Villa_Main.umap and Materials"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -39,9 +51,7 @@ jobs:
     name: UE 5.9 ${{ inputs.build_target }} (${{ inputs.build_configuration }})
     runs-on:
       - self-hosted
-      - linux
-      - x64
-      - ue5
+      - unreal-engine-5.9
     timeout-minutes: 360
 
     steps:
@@ -51,76 +61,118 @@ jobs:
           lfs: true
           fetch-depth: 0
 
-      - name: Validate runner, Docker and UE5 project
+      - name: Validate project structure and prepare log/archive directories
         env:
           UE_CONTAINER_TAG: ${{ inputs.ue_container_tag }}
+          EXECUTION_MODE: ${{ inputs.execution_mode }}
         shell: bash
         run: |
           set -euo pipefail
-          command -v docker >/dev/null || { echo "::error::Docker is not installed on the self-hosted runner."; exit 1; }
-          docker info >/dev/null || { echo "::error::Docker daemon is unavailable to the runner user."; exit 1; }
-
           if [ ! -d "modules/villa-world" ]; then
-            echo "::error::modules/villa-world/ does not exist. Create and commit the actual Unreal Engine project before running this workflow."
+            echo "::error::modules/villa-world/ does not exist."
             exit 1
           fi
 
           mapfile -t projects < <(find modules/villa-world -maxdepth 3 -type f -name '*.uproject' -print)
           if [ "${#projects[@]}" -ne 1 ]; then
             echo "::error::Expected exactly one .uproject under modules/villa-world; found ${#projects[@]}."
-            printf '%s\n' "${projects[@]}"
             exit 1
           fi
           printf 'UE_PROJECT_REL=%s\n' "${projects[0]}" >> "$GITHUB_ENV"
 
-          if [ -z "$UE_CONTAINER_TAG" ]; then
-            echo "::error::UE container tag is empty."
+          test -f "modules/villa-world/Source/RealityVillaEditor.Target.cs" || {
+            echo "::error::Missing Source/RealityVillaEditor.Target.cs required for UnrealEditor build."
             exit 1
-          fi
-          if [[ ! "$UE_CONTAINER_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
-            echo "::error::UE container tag contains unsupported characters."
-            exit 1
+          }
+
+          LOG_DIR="$RUNNER_TEMP/ue5-logs"
+          ARCHIVE_PATH="$RUNNER_TEMP/ue5-archive"
+          mkdir -p "$LOG_DIR" "$ARCHIVE_PATH"
+          printf 'UE_LOG_DIR=%s\n' "$LOG_DIR" >> "$GITHUB_ENV"
+          printf 'UE_ARCHIVE_PATH=%s\n' "$ARCHIVE_PATH" >> "$GITHUB_ENV"
+
+          if [ "$EXECUTION_MODE" = "epic-ghcr-container" ]; then
+            command -v docker >/dev/null || { echo "::error::Docker is required for epic-ghcr-container mode."; exit 1; }
+            docker info >/dev/null || { echo "::error::Docker daemon is unavailable."; exit 1; }
+            if [ -z "$UE_CONTAINER_TAG" ] || [[ ! "$UE_CONTAINER_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Invalid UE container tag."
+              exit 1
+            fi
           fi
 
-      - name: Authenticate to Epic Games GHCR registry
+      - name: Authenticate & pull Epic GHCR UE 5.9 image (container mode)
+        if: inputs.execution_mode == 'epic-ghcr-container'
         env:
           GHCR_EPIC_USER: ${{ secrets.GHCR_EPIC_USER }}
           GHCR_EPIC_TOKEN: ${{ secrets.GHCR_EPIC_TOKEN }}
+          UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}
         shell: bash
         run: |
           set -euo pipefail
           if [ -z "$GHCR_EPIC_USER" ] || [ -z "$GHCR_EPIC_TOKEN" ]; then
-            echo "::error::Configure GHCR_EPIC_USER and GHCR_EPIC_TOKEN after linking the GitHub account to Epic and accepting the applicable EULA."
+            echo "::error::Configure GHCR_EPIC_USER and GHCR_EPIC_TOKEN secrets to use Epic GHCR containers."
             exit 1
           fi
           printf '%s' "$GHCR_EPIC_TOKEN" | docker login ghcr.io --username "$GHCR_EPIC_USER" --password-stdin
+          docker pull "$UE_IMAGE"
 
-      - name: Pull UE5 container image
-        env:
-          UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}
-        run: docker pull "$UE_IMAGE"
-
-      - name: Run UnrealBuildTool and Unreal Automation Tool
-        env:
-          UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}
-          TARGET: ${{ inputs.build_target }}
-          CONFIG: ${{ inputs.build_configuration }}
+      - name: Locate UE 5.9 root and verify exact Engine 5.9 version (native mode)
+        if: inputs.execution_mode == 'native-ue5-root'
         shell: bash
         run: |
           set -euo pipefail
-          PROJECT_PATH="/project/$UE_PROJECT_REL"
-          ARCHIVE_PATH="$RUNNER_TEMP/ue5-archive"
-          mkdir -p "$ARCHIVE_PATH"
+          CANDIDATE_ROOT="${UE5_ROOT:-}"
+          if [ -z "$CANDIDATE_ROOT" ]; then
+            for dir in /opt/UnrealEngine /home/ue4/UnrealEngine "$HOME/UnrealEngine" "$HOME/UE_5.9"; do
+              if [ -f "$dir/Engine/Build/Build.version" ]; then
+                CANDIDATE_ROOT="$dir"
+                break
+              fi
+            done
+          fi
+
+          if [ -z "$CANDIDATE_ROOT" ] || [ ! -f "$CANDIDATE_ROOT/Engine/Build/Build.version" ]; then
+            echo "::error::Unreal Engine 5.9 installation not found on self-hosted runner. Set UE5_ROOT env var."
+            exit 1
+          fi
+
+          python3 - "$CANDIDATE_ROOT/Engine/Build/Build.version" <<'PY' | tee "$UE_LOG_DIR/engine-version.log"
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              ver = json.load(f)
+          major = ver.get("MajorVersion")
+          minor = ver.get("MinorVersion")
+          patch = ver.get("PatchVersion")
+          print(f"Detected Unreal Engine version: {major}.{minor}.{patch}")
+          if major != 5 or minor != 9:
+              raise SystemExit(f"ERROR: Expected Unreal Engine 5.9, found {major}.{minor}.{patch}")
+          PY
+
+          test -x "$CANDIDATE_ROOT/Engine/Build/BatchFiles/Linux/Build.sh"
+          test -x "$CANDIDATE_ROOT/Engine/Binaries/Linux/UnrealEditor-Cmd"
+          test -x "$CANDIDATE_ROOT/Engine/Build/BatchFiles/RunUAT.sh"
+          printf 'RESOLVED_UE5_ROOT=%s\n' "$CANDIDATE_ROOT" >> "$GITHUB_ENV"
+
+      - name: Compile C++, generate native assets, validate Villa_Main.umap, test, and package
+        env:
+          EXECUTION_MODE: ${{ inputs.execution_mode }}
+          UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}
+          TARGET: ${{ inputs.build_target }}
+          CONFIG: ${{ inputs.build_configuration }}
+          REGENERATE_ASSETS: ${{ inputs.regenerate_native_assets }}
+        shell: bash
+        run: |
+          set -euo pipefail
 
           case "$TARGET" in
             LinuxServer)
-              PLATFORM_ARGS=(-platform=Linux -server -noclient)
+              PLATFORM_ARGS="-platform=Linux -server -noclient"
               ;;
             Linux)
-              PLATFORM_ARGS=(-platform=Linux)
+              PLATFORM_ARGS="-platform=Linux"
               ;;
             Android)
-              PLATFORM_ARGS=(-platform=Android -cookflavor=ASTC)
+              PLATFORM_ARGS="-platform=Android -cookflavor=ASTC"
               ;;
             *)
               echo "::error::Unsupported build target: $TARGET"
@@ -128,40 +180,96 @@ jobs:
               ;;
           esac
 
-          docker run --rm \
-            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/project" \
-            --mount "type=bind,source=$ARCHIVE_PATH,target=/archive" \
-            "$UE_IMAGE" \
-            bash -lc "
-              set -euo pipefail
-              /home/ue4/UnrealEngine/Engine/Build/BatchFiles/Linux/Build.sh RealityVillaEditor Linux Development -Project='$PROJECT_PATH' -WaitMutex
-              if [ ! -f /project/modules/villa-world/Content/Maps/Villa_Main.umap ]; then
-                /home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd '$PROJECT_PATH' -run=pythonscript -script='/project/modules/villa-world/Content/Python/generate_villa_main_map.py' -nop4 -unattended -nullrhi -stdout -FullStdOutLogOutput
-              fi
-              /home/ue4/UnrealEngine/Engine/Binaries/Linux/UnrealEditor-Cmd '$PROJECT_PATH' -ExecCmds='Automation RunTests RealityVilla; Quit' -nop4 -unattended -nullrhi -stdout -FullStdOutLogOutput
-              /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
-                '-project=$PROJECT_PATH' \
-                -noP4 \
-                -unattended \
-                -utf8output \
-                ${PLATFORM_ARGS[*]} \
-                '-clientconfig=$CONFIG' \
-                '-serverconfig=$CONFIG' \
-                -build -cook -stage -pak -archive \
-                -archivedirectory=/archive
-            "
+          run_ue_pipeline() {
+            local UE_ROOT_DIR="$1"
+            local PROJ_ABS="$2"
+            local LOGS_OUT="$3"
+            local ARCHIVE_OUT="$4"
 
-          test -n "$(find "$ARCHIVE_PATH" -type f -print -quit)"
-          echo "UE 5.9 BuildCookRun completed and produced archive files."
+            python3 - "$UE_ROOT_DIR/Engine/Build/Build.version" <<'PY' | tee "$LOGS_OUT/engine-version.log"
+          import json, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              ver = json.load(f)
+          major, minor, patch = ver.get("MajorVersion"), ver.get("MinorVersion"), ver.get("PatchVersion")
+          print(f"Verified Unreal Engine version: {major}.{minor}.{patch}")
+          if major != 5 or minor != 9:
+              raise SystemExit(f"ERROR: Expected Unreal Engine 5.9, found {major}.{minor}.{patch}")
+          PY
 
-      - name: Upload UE5 packaged build artifact
+            if [ "$TARGET" = "Android" ]; then
+              test -n "${ANDROID_HOME:-}" || { echo "::error::ANDROID_HOME is required for Android packaging."; exit 1; }
+              test -n "${NDKROOT:-}" || { echo "::error::NDKROOT is required for Android packaging."; exit 1; }
+            fi
+
+            echo "=== [1/4] Compiling RealityVillaEditor (Linux Development) ==="
+            "$UE_ROOT_DIR/Engine/Build/BatchFiles/Linux/Build.sh" RealityVillaEditor Linux Development \
+              -Project="$PROJ_ABS" -WaitMutex 2>&1 | tee "$LOGS_OUT/ubt-editor-build.log"
+
+            if [ "$REGENERATE_ASSETS" = "true" ] || [ ! -f "$(dirname "$PROJ_ABS")/Content/Maps/Villa_Main.umap" ]; then
+              echo "=== [2/4] Generating native PBR materials & Villa_Main.umap ==="
+              "$UE_ROOT_DIR/Engine/Binaries/Linux/UnrealEditor-Cmd" "$PROJ_ABS" \
+                -run=pythonscript -script="$(dirname "$PROJ_ABS")/Content/Python/generate_villa_main_map.py" \
+                -nop4 -unattended -nullrhi -stdout -FullStdOutLogOutput 2>&1 | tee "$LOGS_OUT/asset-generation.log"
+            fi
+
+            test -s "$(dirname "$PROJ_ABS")/Content/Maps/Villa_Main.umap" || {
+              echo "::error::Villa_Main.umap was not generated."
+              exit 1
+            }
+
+            echo "=== [3/4] Loading /Game/Maps/Villa_Main & Running Automation Tests ==="
+            "$UE_ROOT_DIR/Engine/Binaries/Linux/UnrealEditor-Cmd" "$PROJ_ABS" \
+              /Game/Maps/Villa_Main \
+              -ExecCmds="MapCheck; Automation RunTests RealityVilla; Quit" \
+              -nop4 -unattended -nullrhi -stdout -FullStdOutLogOutput 2>&1 | tee "$LOGS_OUT/mapcheck-and-tests.log"
+
+            echo "=== [4/4] Packaging Target via RunUAT BuildCookRun ($TARGET $CONFIG) ==="
+            "$UE_ROOT_DIR/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+              -project="$PROJ_ABS" \
+              -noP4 \
+              -unattended \
+              -utf8output \
+              $PLATFORM_ARGS \
+              -clientconfig="$CONFIG" \
+              -serverconfig="$CONFIG" \
+              -build -cook -stage -pak -archive \
+              -archivedirectory="$ARCHIVE_OUT" 2>&1 | tee "$LOGS_OUT/uat-package.log"
+          }
+
+          if [ "$EXECUTION_MODE" = "native-ue5-root" ]; then
+            run_ue_pipeline "$RESOLVED_UE5_ROOT" "$GITHUB_WORKSPACE/$UE_PROJECT_REL" "$UE_LOG_DIR" "$UE_ARCHIVE_PATH"
+          else
+            export TARGET CONFIG REGENERATE_ASSETS UE_PROJECT_REL
+            docker run --rm \
+              -e TARGET -e CONFIG -e REGENERATE_ASSETS -e UE_PROJECT_REL \
+              --mount "type=bind,source=$GITHUB_WORKSPACE,target=/project" \
+              --mount "type=bind,source=$UE_LOG_DIR,target=/logs" \
+              --mount "type=bind,source=$UE_ARCHIVE_PATH,target=/archive" \
+              "$UE_IMAGE" \
+              bash -lc "$(declare -f run_ue_pipeline); run_ue_pipeline /home/ue4/UnrealEngine /project/$UE_PROJECT_REL /logs /archive"
+          fi
+
+          test -n "$(find "$UE_ARCHIVE_PATH" -type f -print -quit)"
+          echo "UE 5.9 BuildCookRun completed and produced real archive files."
+
+      - name: Upload UE 5.9 build, map-check and test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ue5-logs-${{ inputs.build_target }}-${{ inputs.build_configuration }}
+          path: ${{ env.UE_LOG_DIR }}/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload UE 5.9 packaged build artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ue5-${{ inputs.build_target }}-${{ inputs.build_configuration }}
-          path: ${{ runner.temp }}/ue5-archive/**
+          path: ${{ env.UE_ARCHIVE_PATH }}/**
           if-no-files-found: error
           retention-days: 14
 
       - name: Log out from Epic GHCR
-        if: always()
+        if: always() && inputs.execution_mode == 'epic-ghcr-container'
         run: docker logout ghcr.io || true

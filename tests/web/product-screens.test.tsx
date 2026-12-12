@@ -191,7 +191,7 @@ describe('Reality Villa Interactive Web Screens (SSR Render & Truthful State)', 
       />,
     );
 
-    expect(html).toContain('Web-Based Design Preview (UE 5.9 3D Scene Pending Build)');
+    expect(html).toContain('Interactive 3D Browser Preview (Three.js Samsung Galaxy A34 Optimized)');
     for (const z of TEST_ZONES) {
       expect(html).toContain(z.displayName.replace(/&/g, '&amp;'));
     }
