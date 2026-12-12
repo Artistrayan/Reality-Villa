@@ -278,14 +278,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const foliageLight = new THREE.MeshStandardMaterial({ color: 0x52734b, roughness: 0.9 });
     const warmEmitter = new THREE.MeshStandardMaterial({ color: 0xffd9a1, emissive: 0xffa64d, emissiveIntensity: 1.4, roughness: 0.35 });
 
-    const addCylinder = (x:number,y:number,z:number,rTop:number,rBottom:number,height:number,mat:THREE.Material,segments=20) => {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop,rBottom,height,segments),mat);
-      mesh.position.set(x,y,z); mesh.castShadow=true; mesh.receiveShadow=true; villaGroup.add(mesh); return mesh;
-    };
-    const addSphere = (x:number,y:number,z:number,sx:number,sy:number,sz:number,mat:THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1,16,12),mat);
-      mesh.position.set(x,y,z); mesh.scale.set(sx,sy,sz); mesh.castShadow=true; mesh.receiveShadow=true; villaGroup.add(mesh); return mesh;
-    };
     const addDetailBox = (x:number,y:number,z:number,w:number,h:number,d:number,mat:THREE.Material) => addBox(x,y,z,w,h,d,mat,false);
 
     // Recessed ceiling coves and continuous brass shadow gaps.
@@ -312,24 +304,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     addDetailBox(520,175,-520,24,300,760,travertineMat);
     addDetailBox(500,42,-520,38,12,680,darkBronze);
     addDetailBox(500,82,-520,18,48,560,new THREE.MeshStandardMaterial({color:0x101316,emissive:0xff6a22,emissiveIntensity:0.28}));
-    for(let i=0;i<18;i++){
-      const flame=addSphere(492,95+(i%3)*7,-770+i*29,5,12+(i%4)*3,5,new THREE.MeshBasicMaterial({color:i%2?0xff8a36:0xffc36a}));
-      flame.userData.flickerPhase=i*0.7;
-    }
-
-    // Statement chandelier: brass rings, suspension rods and warm glass globes.
-    for(const radius of [92,138]){
-      const ring=new THREE.Mesh(new THREE.TorusGeometry(radius,3,8,64),brassTrim);
-      ring.rotation.x=Math.PI/2; ring.position.set(80,300,-30); villaGroup.add(ring);
-    }
-    for(let i=0;i<8;i++){
-      const angle=(Math.PI*2*i)/8;
-      addCylinder(80+Math.cos(angle)*112,315,-30+Math.sin(angle)*112,1.8,1.8,48,darkBronze,8);
-      addSphere(80+Math.cos(angle)*112,276,-30+Math.sin(angle)*112,12,16,12,warmEmitter);
-    }
-    const chandelierLight = new THREE.PointLight(0xffd3a0, 115, 900, 2);
-    chandelierLight.position.set(80,260,-30); villaGroup.add(chandelierLight);
-
     // Floor inlays and large-format stone tile joints.
     for(let x=-1320;x<=520;x+=460) addDetailBox(x,-0.5,0,2,1,2980,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
     for(let z=-1320;z<=1320;z+=460) addDetailBox(-400,-0.4,z,1980,1,2,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
