@@ -673,9 +673,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       const dt = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.elapsedTime;
       const st = stateRef.current;
-      fireGlow.intensity = 38 + Math.sin(elapsed * 5.2) * 8;
-      fireCore.scale.y = 0.8 + Math.sin(elapsed * 6.5) * 0.18;
-      chandelierLight.intensity = st.isNight ? 145 : 65;
       villaGroup.traverse((node) => {
         if (node instanceof THREE.Mesh && node.userData.flickerPhase !== undefined) {
           const pulse = 0.82 + Math.sin(elapsed * 7 + node.userData.flickerPhase) * 0.18;
