@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
-import { Camera, Moon, Sun, RotateCcw, Footprints, Sparkles, Navigation, X, Box } from 'lucide-react';
+import { Camera, Moon, Sun, RotateCcw, Footprints, Sparkles, Navigation, X, Box, MousePointer } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
 
 interface Villa3DViewerProps {
@@ -15,6 +15,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [isNight, setIsNight] = useState(false);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [showZoneMenu, setShowZoneMenu] = useState(false);
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
 
   const stateRef = useRef({
     pos: new THREE.Vector3(-1240, 96, 0),
@@ -194,33 +195,61 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
 
-    let isMouseDown = false;
-    let lastMouseX = 0;
-    let lastMouseY = 0;
-
-    const handleMouseDown = (e: MouseEvent) => {
-      isMouseDown = true;
-      lastMouseX = e.clientX;
-      lastMouseY = e.clientY;
+    // Pointer Lock & Mouse Look for 360-degree free camera rotation
+    const handlePointerMove = (e: MouseEvent) => {
+      if (document.pointerLockElement !== container) return;
+      const sensitivity = 0.0035;
+      stateRef.current.yaw -= e.movementX * sensitivity;
+      stateRef.current.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, stateRef.current.pitch - e.movementY * sensitivity));
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isMouseDown) return;
-      const dx = e.clientX - lastMouseX;
-      const dy = e.clientY - lastMouseY;
-      lastMouseX = e.clientX;
-      lastMouseY = e.clientY;
-
-      stateRef.current.yaw -= dx * 0.003;
-      stateRef.current.pitch = Math.max(-Math.PI / 2.5, Math.min(Math.PI / 2.5, stateRef.current.pitch - dy * 0.003));
+    const handleCanvasClick = () => {
+      if (document.pointerLockElement !== container) {
+        container.requestPointerLock();
+      }
     };
 
-    const handleMouseUp = () => { isMouseDown = false; };
+    const handlePointerLockChange = () => {
+      setIsPointerLocked(document.pointerLockElement === container);
+    };
 
-    const domEl = renderer.domElement;
-    domEl.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    container.addEventListener('click', handleCanvasClick);
+    document.addEventListener('mousemove', handlePointerMove);
+    document.addEventListener('pointerlockchange', handlePointerLockChange);
+
+    // Touch look support for mobile
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let isTouchingLook = false;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        if (t.clientX > window.innerWidth * 0.3) {
+          touchStartX = t.clientX;
+          touchStartY = t.clientY;
+          isTouchingLook = true;
+        }
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (!isTouchingLook || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - touchStartX;
+      const dy = t.clientY - touchStartY;
+      touchStartX = t.clientX;
+      touchStartY = t.clientY;
+
+      stateRef.current.yaw -= dx * 0.005;
+      stateRef.current.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, stateRef.current.pitch - dy * 0.005));
+    };
+
+    const handleTouchEnd = () => { isTouchingLook = false; };
+
+    container.addEventListener('touchstart', handleTouchStart);
+    container.addEventListener('touchmove', handleTouchMove);
+    container.addEventListener('touchend', handleTouchEnd);
 
     let animationFrameId: number;
     const clock = new THREE.Clock();
@@ -312,8 +341,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       cancelAnimationFrame(animationFrameId);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('mousemove', handlePointerMove);
+      document.removeEventListener('pointerlockchange', handlePointerLockChange);
       window.removeEventListener('resize', handleResize);
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
@@ -344,7 +373,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <div className="text-sm font-bold flex items-center gap-2">
               <span>Reality Villa — 3D Browser Preview</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                Interactive Three.js
+                360° Free Camera
               </span>
             </div>
             <div className="text-xs text-amber-400/90 font-mono flex items-center gap-2">
@@ -447,8 +476,18 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         </div>
       )}
 
-      <div ref={containerRef} className="flex-1 relative cursor-grab active:cursor-grabbing">
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none">
+      <div ref={containerRef} className="flex-1 relative cursor-crosshair">
+        {!isPointerLocked && (
+          <div className="absolute inset-0 z-20 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center pointer-events-none">
+            <div className="bg-slate-900/90 border border-amber-500/50 text-amber-300 px-6 py-4 rounded-2xl shadow-2xl flex flex-col items-center gap-2 text-center pointer-events-auto cursor-pointer" onClick={() => containerRef.current?.requestPointerLock()}>
+              <MousePointer className="w-6 h-6 animate-bounce text-amber-400" />
+              <div className="text-sm font-bold text-white">Click anywhere to enter 360° Free Mouse Look</div>
+              <div className="text-xs text-slate-300">Move mouse to look around in all directions · WASD to walk</div>
+            </div>
+          </div>
+        )}
+
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
           {feedbackMessage && (
             <div className="bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 px-4 py-2 rounded-xl text-xs font-mono shadow-xl">
               {feedbackMessage}
@@ -456,11 +495,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           )}
           <div className="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 text-amber-300 px-4 py-2 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2">
             <Footprints className="w-3.5 h-3.5" />
-            <span>WASD / Touch Move · Drag to Look · [E] Interact/Doors · [V] 1P/3P · [L] Day/Night · [H] Entrance</span>
+            <span>WASD Move · Click 360° Mouse Look · [E] Doors · [V] 1P/3P · [L] Day/Night · [H] Entrance</span>
           </div>
         </div>
 
-        <div className="absolute bottom-6 left-6 md:hidden flex flex-col gap-2 bg-slate-900/60 backdrop-blur-sm p-3 rounded-2xl border border-slate-700">
+        <div className="absolute bottom-6 left-6 md:hidden flex flex-col gap-2 bg-slate-900/60 backdrop-blur-sm p-3 rounded-2xl border border-slate-700 z-10">
           <div className="text-[10px] text-slate-400 font-mono text-center">Mobile Movement</div>
           <div className="grid grid-cols-3 gap-1 w-32 h-32">
             <div />
@@ -504,7 +543,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           </div>
         </div>
 
-        <div className="absolute bottom-6 right-6 md:hidden flex flex-col gap-2">
+        <div className="absolute bottom-6 right-6 md:hidden flex flex-col gap-2 z-10">
           <button
             type="button"
             onClick={handleInteract}
