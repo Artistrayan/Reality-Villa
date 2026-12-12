@@ -2,20 +2,33 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Reality Villa Core Platform</title>
-    <meta name="description" content="Modular Core Platform providing identity, RBAC, global configuration, service registry, event contracts, audit logging, and health monitoring." />
-    <meta property="og:title" content="Reality Villa Core Platform" />
-    <meta property="og:description" content="Modular Core Platform providing identity, RBAC, global configuration, service registry, event contracts, audit logging, and health monitoring." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1020" />
+    <meta name="description" content="Reality Villa Core Platform" />
+    <title>Reality Villa</title>
+    <style>
+      html, body { min-height: 100%; margin: 0; background: #0b1020; color: #f8fafc; font-family: system-ui, sans-serif; }
+      #boot-status { min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+      #boot-card { width: min(100%, 560px); padding: 28px; border: 1px solid #334155; border-radius: 18px; background: #111827; box-sizing: border-box; }
+      #boot-card h1 { margin: 0 0 10px; font-size: 24px; }
+      #boot-card p { margin: 0; color: #cbd5e1; line-height: 1.65; }
+      #boot-card small { display: block; margin-top: 16px; color: #94a3b8; overflow-wrap: anywhere; }
+      .boot-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #f59e0b; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main id="boot-status">
+        <section id="boot-card">
+          <h1><span class="boot-dot"></span>Reality Villa</h1>
+          <p>Loading the application…</p>
+          <small>If this message remains visible, the JavaScript application bundle did not start.</small>
+        </section>
+      </main>
+    </div>
+    <noscript>
+      <main style="padding:24px;color:#fff;background:#0b1020">Reality Villa requires JavaScript to run.</main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
