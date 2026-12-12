@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { createCorePlatform } from './core/src/index.ts';
+import { createWorldModuleRouter } from './modules/villa-world/backend/world-router.ts';
 
 dotenv.config();
 
@@ -13,9 +14,11 @@ async function bootstrapServer() {
   app.set('trust proxy', 1);
 
   const core = createCorePlatform();
+  const worldModule = createWorldModuleRouter(core);
 
-  // Mount versioned Core Platform v1 APIs
+  // Mount versioned Core Platform v1 & Villa World v1 APIs
   app.use('/api/v1/core', core.router);
+  app.use('/api/v1/world', worldModule.router);
 
   const isProduction = process.env['NODE_ENV'] === 'production';
 

@@ -8,7 +8,14 @@ import {
   UserPublicProfileSchema,
 } from '../shared/types/core.ts';
 
-describe('Phase 0 & Stage 1 Security Spec + Firestore Rules Hardening Verification', () => {
+import {
+  VillaInstanceCreateInputSchema,
+  VillaJoinInputSchema,
+  VillaRoomStatus,
+  VillaZoneId,
+} from '../shared/types/world.ts';
+
+describe('Phase 0 & Stage 1-2 Security Spec + Firestore Rules Hardening Verification', () => {
   const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
 
   it('enforces default-deny catch-all and verified email checks in firestore.rules', () => {
@@ -41,7 +48,16 @@ describe('Phase 0 & Stage 1 Security Spec + Firestore Rules Hardening Verificati
     );
   });
 
-  it('validates all 6 blueprint collections exist in firestore.rules', () => {
+  it('enforces atomic join/leave participant counts and operator-gated instance creation in Stage 2 rules', () => {
+    expect(rulesText).toMatch(
+      /match \/villa_instances\/\{instanceId\}[\s\S]*\(isAdmin\(\) \|\| isOperator\(\)\)[\s\S]*getAfter\([\s\S]*villa_participants/,
+    );
+    expect(rulesText).toMatch(
+      /match \/villa_participants\/\{participantId\}[\s\S]*incoming\(\)\.uid == request\.auth\.uid[\s\S]*allow delete: if false;/,
+    );
+  });
+
+  it('validates all 8 blueprint collections exist in firestore.rules', () => {
     const collections = [
       'users_public',
       'users_private',
@@ -49,13 +65,15 @@ describe('Phase 0 & Stage 1 Security Spec + Firestore Rules Hardening Verificati
       'platform_settings',
       'service_registrations',
       'audit_events',
+      'villa_instances',
+      'villa_participants',
     ];
     for (const col of collections) {
       expect(rulesText).toContain(`match /${col}/`);
     }
   });
 
-  it('rejects malformed or oversized inputs in shared contract schemas', () => {
+  it('rejects malformed or oversized inputs in shared Core and Stage 2 World schemas', () => {
     expect(
       UserPublicProfileSchema.safeParse({
         uid: 'x'.repeat(129),
@@ -107,5 +125,23 @@ describe('Phase 0 & Stage 1 Security Spec + Firestore Rules Hardening Verificati
         summary: 'a'.repeat(281),
       }).success,
     ).toBe(false);
+
+    expect(
+      VillaInstanceCreateInputSchema.safeParse({
+        instanceId: 'room_01',
+        roomCode: 'bad-code',
+        villaName: 'Main Villa',
+        maxPlayers: 16,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      VillaJoinInputSchema.safeParse({
+        initialZoneId: VillaZoneId.POOL_DECK,
+        clientPlatform: 'ue5-android',
+      }).success,
+    ).toBe(true);
+
+    expect(Object.values(VillaRoomStatus)).toContain('active');
   });
 });

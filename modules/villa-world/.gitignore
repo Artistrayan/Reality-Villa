@@ -1,0 +1,38 @@
+# Unreal Engine 5 generated directories & build outputs (NEVER commit to Git)
+Binaries/
+Build/
+DerivedDataCache/
+Intermediate/
+Saved/
+Releases/
+StagedBuilds/
+
+# IDE & compiler artifacts
+.vs/
+.vscode/
+.idea/
+*.sln
+*.xcworkspace
+*.xcodeproj
+*.VC.db
+*.opensdf
+*.sdf
+*.suo
+*.user
+*.pdb
+*.log
+
+# Packaged mobile / desktop binaries
+*.apk
+*.aab
+*.ipa
+*.pak
+*.ucas
+*.utoc
+*.so
+*.dll
+*.exe
+
+# Local developer overrides
+Config/Local*.ini
+!Config/Default*.ini

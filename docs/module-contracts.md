@@ -34,3 +34,17 @@ Every module depends only on `contracts/v1/core-api.ts`, `shared/types/core.ts`,
 - `POST /api/v1/core/services` — Register or update a module service (`admin`)
 - `POST /api/v1/core/services/:serviceId/probe` — Probe a service health endpoint (`admin`/`operator`)
 - `GET /api/v1/core/audit` — Retrieve scoped immutable audit log entries
+
+## Stage 2 Villa World Contracts (`contracts/v1/world-api.ts`, `/api/v1/world`)
+- `IVillaWorldContract`: Server-authoritative room/instance management, 7-zone catalog, and online/offline presence tracking over `ICoreStorageProvider`.
+- `GET /api/v1/world/health` — Villa World module liveness and zone count
+- `GET /api/v1/world/openapi.json` — OpenAPI 3.1 contract specification
+- `GET /api/v1/world/zones` — Authoritative 7 Villa zones and streaming groups
+- `GET /api/v1/world/instances` — List active/available rooms (`PLATFORM_READ`)
+- `POST /api/v1/world/instances` — Create/register Dedicated Server room (`operator`/`admin`)
+- `GET /api/v1/world/instances/:instanceId` — Retrieve room metadata and participant presence
+- `PATCH /api/v1/world/instances/:instanceId/state` — Transition room lifecycle (`provisioning`, `active`, `draining`, `closed`)
+- `POST /api/v1/world/instances/:instanceId/join` — Register authenticated participant join and online presence
+- `POST /api/v1/world/instances/:instanceId/heartbeat` — Report active spatial zone and presence heartbeat
+- `POST /api/v1/world/instances/:instanceId/leave` — Mark participant offline on disconnect or operator kick
+

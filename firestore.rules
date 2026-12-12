@@ -308,5 +308,150 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if false;
     }
+
+    // Stage 2 Primitives (Villa World & Multiplayer Presence)
+    function isOperator() {
+      return isVerifiedUser() && callerPublicRole() == 'operator';
+    }
+
+    function isValidZoneId(zoneId) {
+      return zoneId in [
+        'zone_pool_deck', 'zone_garden', 'zone_living_lounge',
+        'zone_kitchen', 'zone_dining', 'zone_terrace', 'zone_entertainment'
+      ];
+    }
+
+    function isValidRoomStatus(status) {
+      return status in ['provisioning', 'active', 'draining', 'closed'];
+    }
+
+    function isValidVillaInstance(data) {
+      return data.keys().hasAll([
+        'instanceId', 'roomCode', 'villaName', 'hostUid', 'status',
+        'maxPlayers', 'activeParticipantCount', 'initialZoneId', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'instanceId', 'roomCode', 'villaName', 'hostUid', 'status',
+        'maxPlayers', 'activeParticipantCount', 'initialZoneId',
+        'dedicatedServerEndpoint', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.instanceId)
+      && data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 16 && data.roomCode.matches('^[A-Z0-9]+$')
+      && data.villaName is string && data.villaName.size() >= 2 && data.villaName.size() <= 80
+      && isValidId(data.hostUid)
+      && data.status is string && isValidRoomStatus(data.status)
+      && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 32
+      && data.activeParticipantCount is number && data.activeParticipantCount >= 0 && data.activeParticipantCount <= data.maxPlayers
+      && data.initialZoneId is string && isValidZoneId(data.initialZoneId)
+      && (!('dedicatedServerEndpoint' in data) || (data.dedicatedServerEndpoint is string && data.dedicatedServerEndpoint.size() <= 256))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidVillaParticipant(data) {
+      return data.keys().hasAll([
+        'participantId', 'instanceId', 'uid', 'displayName', 'role',
+        'presenceStatus', 'activeZoneId', 'clientPlatform', 'qualityTier',
+        'joinedAt', 'lastHeartbeatAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'participantId', 'instanceId', 'uid', 'displayName', 'role',
+        'presenceStatus', 'activeZoneId', 'clientPlatform', 'qualityTier',
+        'joinedAt', 'lastHeartbeatAt', 'disconnectedAt', 'updatedAt'
+      ])
+      && isValidId(data.participantId)
+      && isValidId(data.instanceId)
+      && isValidId(data.uid)
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.role is string && isValidRole(data.role)
+      && data.presenceStatus in ['online', 'offline']
+      && data.activeZoneId is string && isValidZoneId(data.activeZoneId)
+      && data.clientPlatform in ['ue5-linux', 'ue5-android', 'ue5-windows', 'web', 'android']
+      && data.qualityTier in ['low', 'medium', 'high']
+      && data.joinedAt is timestamp
+      && data.lastHeartbeatAt is timestamp
+      && (!('disconnectedAt' in data) || data.disconnectedAt is timestamp)
+      && data.updatedAt is timestamp;
+    }
+
+    // 7. Villa World Rooms & Dedicated Server Instances
+    match /villa_instances/{instanceId} {
+      allow get: if isValidId(instanceId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create: if isValidId(instanceId)
+        && (isAdmin() || isOperator())
+        && isValidVillaInstance(incoming())
+        && incoming().instanceId == instanceId
+        && incoming().hostUid == request.auth.uid
+        && incoming().activeParticipantCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(instanceId)
+        && isVerifiedUser()
+        && isValidVillaInstance(incoming())
+        && incoming().instanceId == existing().instanceId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (isAdmin() || isOperator()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'dedicatedServerEndpoint', 'activeParticipantCount', 'updatedAt'
+            ])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['activeParticipantCount', 'updatedAt']) &&
+            (
+              incoming().activeParticipantCount == existing().activeParticipantCount ||
+              incoming().activeParticipantCount == existing().activeParticipantCount + 1 ||
+              incoming().activeParticipantCount == existing().activeParticipantCount - 1
+            ) &&
+            getAfter(/databases/$(database)/documents/villa_participants/$(instanceId + '_' + request.auth.uid)).data.uid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/villa_participants/$(instanceId + '_' + request.auth.uid)).data.updatedAt == request.time
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 8. Villa World Participant Online/Offline Presence
+    match /villa_participants/{participantId} {
+      allow get: if isValidId(participantId) && (isAdmin() || isOperator() || (isVerifiedUser() && resource.data.uid == request.auth.uid));
+      allow list: if isAdmin() || isOperator() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(participantId)
+        && isVerifiedUser()
+        && isValidVillaParticipant(incoming())
+        && incoming().participantId == participantId
+        && incoming().uid == request.auth.uid
+        && participantId == incoming().instanceId + '_' + request.auth.uid
+        && (isBootstrapAdmin() || incoming().role == callerPublicRole())
+        && exists(/databases/$(database)/documents/villa_instances/$(incoming().instanceId))
+        && incoming().joinedAt == request.time
+        && incoming().lastHeartbeatAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(participantId)
+        && isVerifiedUser()
+        && isValidVillaParticipant(incoming())
+        && incoming().participantId == existing().participantId
+        && incoming().instanceId == existing().instanceId
+        && incoming().uid == existing().uid
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().uid == request.auth.uid &&
+            (isBootstrapAdmin() || incoming().role == existing().role) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'presenceStatus', 'activeZoneId',
+              'clientPlatform', 'qualityTier', 'lastHeartbeatAt', 'disconnectedAt', 'updatedAt'
+            ])
+          ) ||
+          (
+            (isAdmin() || isOperator()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['presenceStatus', 'disconnectedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
   }
 }

@@ -10,6 +10,9 @@ All persistent Core Platform data lives in Cloud Firestore (`ai-studio-19eb4526-
 4. `/platform_settings/{settingId}` — Global settings & replaceable brand (`settingId`, `brandName`, `brandSlug`, `environment`, `apiVersion`, `maintenanceMode`, `defaultLocale`, `allowedModuleIds`, `updatedBy`, `createdAt`, `updatedAt`).
 5. `/service_registrations/{serviceId}` — Registered modules (`serviceId`, `moduleName`, `version`, `baseUrl`, `healthPath`, `status`, `ownerUid`, `capabilities`, `lastCheckedAt`, `lastLatencyMs`, `createdAt`, `updatedAt`).
 6. `/audit_events/{eventId}` — Immutable audit trail (`eventId`, `correlationId`, `actorUid`, `actorRole`, `module`, `action`, `severity`, `resourceType`, `resourceId`, `outcome`, `summary`, `createdAt`).
+7. `/villa_instances/{instanceId}` — Stage 2 Dedicated Server rooms and capacity metadata (`instanceId`, `roomCode`, `villaName`, `hostUid`, `status`, `maxPlayers`, `activeParticipantCount`, `initialZoneId`, `dedicatedServerEndpoint`, `createdAt`, `updatedAt`).
+8. `/villa_participants/{participantId}` — Stage 2 participant online/offline presence keyed by `{instanceId}_{uid}` (`participantId`, `instanceId`, `uid`, `displayName`, `role`, `presenceStatus`, `activeZoneId`, `clientPlatform`, `qualityTier`, `joinedAt`, `lastHeartbeatAt`, `disconnectedAt`, `updatedAt`).
 
 ## Secondary Schema Blueprint: PostgreSQL (Prepared, Inactive)
 `database/migrations/0001_core_platform.sql` defines matching relational tables for future dedicated PostgreSQL infrastructure. It is **not** active alongside Firestore (no dual-write). Migration requires implementing `ICoreStorageProvider` for PostgreSQL without rewriting Core business services.
+

@@ -319,6 +319,170 @@
         "summary",
         "createdAt"
       ]
+    },
+    "VillaInstance": {
+      "title": "VillaInstance",
+      "description": "Server-authoritative multiplayer room and Dedicated Server instance record.",
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9]{4,16}$"
+        },
+        "villaName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["provisioning", "active", "draining", "closed"]
+        },
+        "maxPlayers": {
+          "type": "number"
+        },
+        "activeParticipantCount": {
+          "type": "number"
+        },
+        "initialZoneId": {
+          "type": "string",
+          "enum": [
+            "zone_pool_deck",
+            "zone_garden",
+            "zone_living_lounge",
+            "zone_kitchen",
+            "zone_dining",
+            "zone_terrace",
+            "zone_entertainment"
+          ]
+        },
+        "dedicatedServerEndpoint": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "instanceId",
+        "roomCode",
+        "villaName",
+        "hostUid",
+        "status",
+        "maxPlayers",
+        "activeParticipantCount",
+        "initialZoneId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VillaParticipant": {
+      "title": "VillaParticipant",
+      "description": "Participant online/offline presence and active spatial zone inside a Villa instance.",
+      "type": "object",
+      "properties": {
+        "participantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "instanceId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin", "moderator", "operator", "contestant", "spectator"]
+        },
+        "presenceStatus": {
+          "type": "string",
+          "enum": ["online", "offline"]
+        },
+        "activeZoneId": {
+          "type": "string",
+          "enum": [
+            "zone_pool_deck",
+            "zone_garden",
+            "zone_living_lounge",
+            "zone_kitchen",
+            "zone_dining",
+            "zone_terrace",
+            "zone_entertainment"
+          ]
+        },
+        "clientPlatform": {
+          "type": "string",
+          "enum": ["ue5-linux", "ue5-android", "ue5-windows", "web", "android"]
+        },
+        "qualityTier": {
+          "type": "string",
+          "enum": ["low", "medium", "high"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastHeartbeatAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "disconnectedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "participantId",
+        "instanceId",
+        "uid",
+        "displayName",
+        "role",
+        "presenceStatus",
+        "activeZoneId",
+        "clientPlatform",
+        "qualityTier",
+        "joinedAt",
+        "lastHeartbeatAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -345,6 +509,14 @@
     "/audit_events/{eventId}": {
       "schema": { "$ref": "#/entities/AuditEvent" },
       "description": "Immutable security and operational audit records."
+    },
+    "/villa_instances/{instanceId}": {
+      "schema": { "$ref": "#/entities/VillaInstance" },
+      "description": "Active and historical Villa World multiplayer rooms and Dedicated Server instances."
+    },
+    "/villa_participants/{participantId}": {
+      "schema": { "$ref": "#/entities/VillaParticipant" },
+      "description": "Participant online/offline presence records keyed by instanceId_uid."
     }
   }
 }
