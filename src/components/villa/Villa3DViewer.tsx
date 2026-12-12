@@ -13,7 +13,7 @@ interface InteractivePropItem {
   category: string;
   pos: [number, number, number];
   box: THREE.Box3;
-  mesh: THREE.Mesh;
+  mesh: THREE.Object3D;
   isActivated: boolean;
   actionMessage: string;
 }
@@ -28,6 +28,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [showZoneMenu, setShowZoneMenu] = useState(false);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
 
   const stateRef = useRef({
     pos: new THREE.Vector3(-1240, 0, 0),
@@ -75,6 +76,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const container = containerRef.current;
     if (!container) return;
 
+    doorsRef.current = [];
+    propsRef.current = [];
+    wallBoxesRef.current = [];
+
+    const touchCapable = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
+    setIsTouchDevice(touchCapable);
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0f172a);
     scene.fog = new THREE.FogExp2(0x0f172a, 0.0008);
@@ -82,7 +90,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const camera = new THREE.PerspectiveCamera(65, container.clientWidth / container.clientHeight, 10, 20000);
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.domElement.style.touchAction = 'none';
+    renderer.domElement.style.userSelect = 'none';
+    renderer.domElement.style.webkitUserSelect = 'none';
+    renderer.domElement.style.display = 'block';
+    container.style.touchAction = 'none';
+    container.style.overscrollBehavior = 'contain';
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
@@ -165,9 +179,128 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     // --- Comprehensive Villa Living Amenities & Interactive Props ---
     const createInteractiveProp = (name: string, category: string, px: number, py: number, pz: number, w: number, h: number, d: number, mat: THREE.Material, actionMessage: string) => {
-      const mesh = addBox(px, py, pz, w, h, d, mat, true);
-      const box = new THREE.Box3().setFromObject(mesh);
-      propsRef.current.push({ name, category, pos: [px, py, pz], box, mesh, isActivated: false, actionMessage });
+      // Build recognizable, multi-part furniture instead of tiny single-box placeholders.
+      const group = new THREE.Group();
+      group.name = name.replace(/[^a-z0-9]+/gi, '_');
+      group.position.set(px, py, pz);
+      villaGroup.add(group);
+
+      const part = (x: number, y: number, z: number, width: number, height: number, depth: number, material: THREE.Material = mat) => {
+        const geometry = new THREE.BoxGeometry(width, height, depth);
+        const mesh = new THREE.Mesh(geometry, material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        return mesh;
+      };
+      const cylinder = (x: number, y: number, z: number, radiusTop: number, radiusBottom: number, height: number, material: THREE.Material = mat) => {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 12), material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        group.add(mesh);
+        return mesh;
+      };
+
+      const key = name.toLowerCase();
+      const darkWood = walnutMat;
+      const lightFabric = fabricMat;
+      const metal = applianceMat;
+      const accent = goldMat;
+
+      if (key.includes('refrigerator')) {
+        part(0, 0, 0, w, h, d, metal);
+        part(-w * 0.18, 0, d * 0.51, 3, h * 0.82, 3, slateMat);
+        part(w * 0.22, 0, d * 0.51, 3, h * 0.82, 3, slateMat);
+        part(0, h * 0.08, d * 0.515, w * 0.76, 3, 2, accent);
+      } else if (key.includes('oven') || key.includes('dishwasher')) {
+        part(0, -h * 0.08, 0, w, h * 0.84, d, metal);
+        part(0, h * 0.08, d * 0.51, w * 0.78, h * 0.38, 3, slateMat);
+        part(0, h * 0.34, d * 0.54, w * 0.42, 4, 3, accent);
+        if (key.includes('oven')) {
+          for (let i = -1; i <= 1; i++) cylinder(i * w * 0.25, h * 0.36, 0, 8, 8, 3, slateMat);
+        }
+      } else if (key.includes('espresso')) {
+        part(0, -h * 0.2, 0, w, h * 0.55, d, slateMat);
+        part(0, h * 0.12, -d * 0.08, w * 0.72, h * 0.18, d * 0.72, metal);
+        part(0, h * 0.3, d * 0.18, w * 0.48, 5, 3, accent);
+        cylinder(0, -h * 0.47, d * 0.2, 5, 5, 4, metal);
+      } else if (key.includes('dining table') || key.includes('coffee table')) {
+        const topY = h * 0.28;
+        part(0, topY, 0, w, Math.max(8, h * 0.18), d, darkWood);
+        const legH = Math.max(18, h * 0.65);
+        for (const x of [-w * 0.38, w * 0.38]) {
+          for (const z of [-d * 0.38, d * 0.38]) part(x, -h * 0.2, z, Math.max(7, w * 0.07), legH, Math.max(7, d * 0.06), accent);
+        }
+        if (key.includes('dining')) {
+          const chairMat = new THREE.MeshStandardMaterial({ color: 0x74604c, roughness: 0.72 });
+          for (let i = 0; i < 4; i++) {
+            const x = (i - 1.5) * (w * 0.34);
+            part(x, -h * 0.05, d * 0.68, w * 0.18, 8, d * 0.18, chairMat);
+            part(x, h * 0.25, d * 0.78, w * 0.18, h * 0.45, 7, chairMat);
+            part(x, -h * 0.32, d * 0.68, 5, h * 0.55, 5, darkWood);
+            part(x, -h * 0.32, d * 0.82, 5, h * 0.55, 5, darkWood);
+          }
+          for (let i = 0; i < 4; i++) {
+            const x = (i - 1.5) * (w * 0.34);
+            part(x, -h * 0.05, -d * 0.68, w * 0.18, 8, d * 0.18, chairMat);
+            part(x, h * 0.25, -d * 0.78, w * 0.18, h * 0.45, 7, chairMat);
+          }
+        }
+      } else if (key.includes('sofa')) {
+        part(0, -h * 0.22, 0, w * 0.92, h * 0.52, d * 0.88, darkWood);
+        part(0, h * 0.05, -d * 0.31, w * 0.9, h * 0.68, d * 0.2, lightFabric);
+        part(-w * 0.4, h * 0.02, 0, w * 0.16, h * 0.75, d, lightFabric);
+        part(w * 0.4, h * 0.02, 0, w * 0.16, h * 0.75, d, lightFabric);
+        for (let i = -1; i <= 1; i++) {
+          part(i * w * 0.25, h * 0.12, -d * 0.05, w * 0.22, h * 0.12, d * 0.5, plasterMat);
+        }
+      } else if (key.includes('television')) {
+        part(0, 0, 0, Math.max(8, w), h, d, tvScreenMat);
+        part(-w * 0.7, -h * 0.42, 0, 4, h * 0.16, d * 0.12, metal);
+        part(w * 0.7, -h * 0.42, 0, 4, h * 0.16, d * 0.12, metal);
+      } else if (key.includes('bed')) {
+        part(0, -h * 0.22, 0, w, h * 0.48, d, darkWood);
+        part(0, h * 0.02, 0, w * 0.94, h * 0.2, d * 0.94, lightFabric);
+        part(0, h * 0.18, -d * 0.32, w * 0.96, h * 0.55, 8, darkWood);
+        part(-w * 0.25, h * 0.18, -d * 0.2, w * 0.22, h * 0.1, d * 0.18, plasterMat);
+        part(w * 0.25, h * 0.18, -d * 0.2, w * 0.22, h * 0.1, d * 0.18, plasterMat);
+      } else if (key.includes('wardrobe')) {
+        part(0, 0, 0, w, h, d, darkWood);
+        part(-w * 0.25, 0, d * 0.52, 2, h * 0.9, 2, accent);
+        part(w * 0.25, 0, d * 0.52, 2, h * 0.9, 2, accent);
+        part(0, 0, d * 0.53, 3, h * 0.94, 2, accent);
+      } else if (key.includes('vanity')) {
+        part(0, -h * 0.2, 0, w, h * 0.12, d, darkWood);
+        part(-w * 0.38, -h * 0.48, 0, 7, h, 7, accent);
+        part(w * 0.38, -h * 0.48, 0, 7, h, 7, accent);
+        part(0, h * 0.22, -d * 0.25, w * 0.82, h * 0.55, 5, mirrorMat);
+        for (let i = -2; i <= 2; i++) cylinder(i * w * 0.16, h * 0.22, -d * 0.2, 3, 3, 5, accent);
+      } else if (key.includes('treadmill')) {
+        part(0, -h * 0.35, 0, w, 8, d, slateMat);
+        part(0, -h * 0.1, -d * 0.38, 6, h * 0.9, 6, metal);
+        part(0, h * 0.35, -d * 0.42, w * 0.75, 7, 18, accent);
+        part(-w * 0.4, -h * 0.35, 0, 5, 12, 5, metal);
+        part(w * 0.4, -h * 0.35, 0, 5, 12, 5, metal);
+      } else if (key.includes('dumbbell')) {
+        part(0, -h * 0.35, 0, w, 8, d, slateMat);
+        for (let i = -1; i <= 1; i++) {
+          cylinder(i * w * 0.25, h * 0.05, 0, 8, 8, h * 0.55, metal);
+        }
+      } else if (key.includes('yoga')) {
+        part(0, -h * 0.35, 0, w, 4, d, fabricMat);
+        cylinder(w * 0.38, -h * 0.2, 0, 8, 8, 14, accent);
+      } else if (category === 'Lighting') {
+        part(0, 0, 0, Math.max(14, w * 2.4), Math.max(18, h * 2.2), 5, accent);
+        part(0, 0, 5, Math.max(6, w), Math.max(8, h), 4, plasterMat);
+      } else {
+        part(0, 0, 0, Math.max(w, 30), Math.max(h, 30), Math.max(d, 30), mat);
+        part(0, h * 0.62, 0, Math.max(w * 0.55, 18), 5, Math.max(d * 0.55, 18), accent);
+      }
+
+      const box = new THREE.Box3().setFromObject(group);
+      propsRef.current.push({ name, category, pos: [px, py, pz], box, mesh: group, isActivated: false, actionMessage });
     };
 
     // 1. Kitchen Appliances & Dining
@@ -180,7 +313,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     // 2. Living Room & Entertainment
     createInteractiveProp('OLED Smart 4K Television', 'Living Room', 580, 200, 0, 12, 140, 260, tvScreenMat, 'Turned on Smart TV · Streaming Villa Ambient Channel.');
     createInteractiveProp('Sectional Designer Sofa', 'Living Room', 100, 30, -40, 320, 50, 95, fabricMat, 'Adjusted cushions on Sectional Sofa.');
-    createInteractiveProp('Travertine Coffee Table', 'Living Room', 100, 22, -40, 120, 35, 160, goldMat, 'Organized magazines on Coffee Table.');
+    createInteractiveProp('Travertine Coffee Table', 'Living Room', 100, 22, -245, 150, 35, 110, goldMat, 'Organized magazines on Coffee Table.');
 
     // 3. Bedrooms & Makeup / Dressing Room
     createInteractiveProp('King Master Bed', 'Bedroom', -1160, 35, -1120, 220, 50, 190, walnutMat, 'Fluffed Master Bed pillows and duvet.');
@@ -279,8 +412,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
 
     const handleCanvasClick = () => {
+      if (touchCapable) return;
       if (document.pointerLockElement !== container) {
-        container.requestPointerLock();
+        void container.requestPointerLock().catch(() => {
+          showFeedback('Mouse capture unavailable. Use click-and-drag to look around.');
+        });
       }
     };
 
@@ -292,64 +428,81 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     document.addEventListener('mousemove', handlePointerMove);
     document.addEventListener('pointerlockchange', handlePointerLockChange);
 
-    // Touch Controls
-    let leftTouchId: number | null = null;
-    let rightTouchId: number | null = null;
-    let leftTouchOrigin = { x: 0, y: 0 };
-    let rightTouchLast = { x: 0, y: 0 };
+    // Android multi-touch controls. One pointer on the left half moves;
+    // one pointer on the right half rotates the camera. Pinch gestures are disabled on this canvas.
+    const canvas = renderer.domElement;
+    let movePointerId: number | null = null;
+    let lookPointerId: number | null = null;
+    let moveOrigin = { x: 0, y: 0 };
+    let lookLast = { x: 0, y: 0 };
 
-    const handleTouchStart = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.clientX < window.innerWidth * 0.5 && leftTouchId === null) {
-          leftTouchId = t.identifier;
-          leftTouchOrigin = { x: t.clientX, y: t.clientY };
-        } else if (t.clientX >= window.innerWidth * 0.5 && rightTouchId === null) {
-          rightTouchId = t.identifier;
-          rightTouchLast = { x: t.clientX, y: t.clientY };
-        }
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      event.preventDefault();
+      setIsTouchDevice(true);
+      const rect = canvas.getBoundingClientRect();
+      const localX = event.clientX - rect.left;
+
+      if (localX < rect.width * 0.5 && movePointerId === null) {
+        movePointerId = event.pointerId;
+        moveOrigin = { x: event.clientX, y: event.clientY };
+      } else if (localX >= rect.width * 0.5 && lookPointerId === null) {
+        lookPointerId = event.pointerId;
+        lookLast = { x: event.clientX, y: event.clientY };
+      } else {
+        // Additional fingers are deliberately ignored; they must not trigger browser pinch zoom.
+        return;
+      }
+
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture may be unavailable in older embedded browsers.
       }
     };
 
-    const handleTouchMove = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.identifier === leftTouchId) {
-          const dx = t.clientX - leftTouchOrigin.x;
-          const dy = t.clientY - leftTouchOrigin.y;
-          const maxRadius = 60.0;
-          const length = Math.hypot(dx, dy);
-          const factor = length > maxRadius ? maxRadius / length : 1.0;
-          stateRef.current.touchMoveDir.set(
-            THREE.MathUtils.clamp((dx * factor) / maxRadius, -1, 1),
-            THREE.MathUtils.clamp((-dy * factor) / maxRadius, -1, 1)
-          );
-        } else if (t.identifier === rightTouchId) {
-          const dx = t.clientX - rightTouchLast.x;
-          const dy = t.clientY - rightTouchLast.y;
-          rightTouchLast = { x: t.clientX, y: t.clientY };
-          stateRef.current.yaw -= dx * 0.004;
-          stateRef.current.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, stateRef.current.pitch - dy * 0.004));
-        }
+    const handlePointerMoveTouch = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return;
+      if (event.pointerId !== movePointerId && event.pointerId !== lookPointerId) return;
+      event.preventDefault();
+
+      if (event.pointerId === movePointerId) {
+        const dx = event.clientX - moveOrigin.x;
+        const dy = event.clientY - moveOrigin.y;
+        const maxRadius = 64;
+        const length = Math.hypot(dx, dy);
+        const factor = length > maxRadius ? maxRadius / length : 1;
+        stateRef.current.touchMoveDir.set(
+          THREE.MathUtils.clamp((dx * factor) / maxRadius, -1, 1),
+          THREE.MathUtils.clamp((-dy * factor) / maxRadius, -1, 1)
+        );
+      } else if (event.pointerId === lookPointerId) {
+        const dx = event.clientX - lookLast.x;
+        const dy = event.clientY - lookLast.y;
+        lookLast = { x: event.clientX, y: event.clientY };
+        stateRef.current.yaw -= dx * 0.004;
+        stateRef.current.pitch = Math.max(
+          -Math.PI / 2.2,
+          Math.min(Math.PI / 2.2, stateRef.current.pitch - dy * 0.004)
+        );
       }
     };
 
-    const handleTouchEnd = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.identifier === leftTouchId) {
-          leftTouchId = null;
-          stateRef.current.touchMoveDir.set(0, 0);
-        }
-        if (t.identifier === rightTouchId) {
-          rightTouchId = null;
-        }
+    const releaseTouchPointer = (event: PointerEvent) => {
+      if (event.pointerId === movePointerId) {
+        movePointerId = null;
+        stateRef.current.touchMoveDir.set(0, 0);
+      }
+      if (event.pointerId === lookPointerId) {
+        lookPointerId = null;
       }
     };
 
-    container.addEventListener('touchstart', handleTouchStart);
-    container.addEventListener('touchmove', handleTouchMove);
-    container.addEventListener('touchend', handleTouchEnd);
+    canvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
+    canvas.addEventListener('pointermove', handlePointerMoveTouch, { passive: false });
+    canvas.addEventListener('pointerup', releaseTouchPointer);
+    canvas.addEventListener('pointercancel', releaseTouchPointer);
+    canvas.addEventListener('lostpointercapture', releaseTouchPointer);
 
     const checkCollision = (targetPos: THREE.Vector3): boolean => {
       const playerRadius = 35.0;
@@ -482,6 +635,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       document.removeEventListener('mousemove', handlePointerMove);
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       window.removeEventListener('resize', handleResize);
+      container.removeEventListener('click', handleCanvasClick);
+      canvas.removeEventListener('pointerdown', handlePointerDown);
+      canvas.removeEventListener('pointermove', handlePointerMoveTouch);
+      canvas.removeEventListener('pointerup', releaseTouchPointer);
+      canvas.removeEventListener('pointercancel', releaseTouchPointer);
+      canvas.removeEventListener('lostpointercapture', releaseTouchPointer);
+      if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
@@ -635,8 +795,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         </div>
       )}
 
-      <div ref={containerRef} className="flex-1 relative cursor-crosshair">
-        {!isPointerLocked && (
+      <div ref={containerRef} className="flex-1 relative cursor-crosshair touch-none overscroll-contain" style={{ touchAction: 'none' }}>
+        {!isPointerLocked && !isTouchDevice && (
           <div className="absolute inset-0 z-20 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center pointer-events-none">
             <div className="bg-slate-900/90 border border-amber-500/50 text-amber-300 px-6 py-4 rounded-2xl shadow-2xl flex flex-col items-center gap-2 text-center pointer-events-auto cursor-pointer" onClick={() => containerRef.current?.requestPointerLock()}>
               <MousePointer className="w-6 h-6 animate-bounce text-amber-400" />
@@ -663,7 +823,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           )}
           <div className="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 text-amber-300 px-4 py-2 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2">
             <Footprints className="w-3.5 h-3.5" />
-            <span>[E] Use Appliance/TV/Gym/Makeup · WASD Move · 360° Mouse Look</span>
+            <span>{isTouchDevice ? 'Left touch: move · Right touch: look · Pinch zoom disabled' : '[E] Use Appliance/TV/Gym/Makeup · WASD Move · 360° Mouse Look'}</span>
           </div>
         </div>
 
