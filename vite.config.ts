@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages project-site base path. Keep this aligned with the repository name.
+    base: '/Reality-Villa/',
     plugins: [
       react(),
       tailwindcss(),
