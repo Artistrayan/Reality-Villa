@@ -1,6 +1,6 @@
 # Revised Development Roadmap & Cloud Build Plan — Reality Villa
 
-> **Scope & Authority Rule:** Core Platform architecture (`shared/`, `contracts/v1/`, `core/`, `server.ts`, `firestore.rules`) and existing Web/Android client modules remain **unchanged** by this plan. **Unreal Engine 5** remains the official target 3D/Multiplayer engine for `modules/villa-world/`.
+> **Scope & Authority Rule:** Core Platform architecture (`shared/`, `contracts/v1/`, `core/`, `server.ts`, `firestore.rules`) and existing Web/Android client modules remain **unchanged** by this plan. **Unreal Engine **5.9** is the selected target baseline 3D/Multiplayer engine for `modules/villa-world/`.
 
 ---
 
@@ -16,7 +16,7 @@ Therefore, responsibilities are strictly divided across two environments:
 | Web Client development & GitHub Pages static build | **Current Container + GitHub Actions (`deploy-pages.yml`)** | Lightweight Vite SPA build; CI publishes to GitHub Pages. |
 | Stage 2 Source Preparation (`modules/villa-world/` C++ source headers/classes, `.uproject` JSON, replication/API JSON schemas, design & protocol specs) | **Current Container (Code Authoring Only)** | Editable text/source files can be authored cleanly here, **but must NOT be reported as compiled or engine-verified** until built on Cloud Runner. |
 | Native Android APK / AAB compilation & signing | **GitHub Actions (`build-android.yml` on `ubuntu-latest`)** | Standard free/hosted runner provides JDK 17, Android SDK, and Gradle `8.10.2` without risking OOM in the 4 GiB sandbox. |
-| Unreal Engine 5 compilation (`UnrealBuildTool`), shader cooking, Dedicated Linux Server & UE5 Android/Win64 packaging | **External UE5 Cloud Build Runner (`build-ue5-cloud.yml`)** | Requires high RAM/CPU/Disk, Epic container license access, and (for client shader/visual checks) Vulkan GPU. |
+| Unreal Engine 5.9 compilation (`UnrealBuildTool`), shader cooking, Dedicated Linux Server & UE5 Android/Win64 packaging | **External UE5 Cloud Build Runner (`build-ue5-cloud.yml`)** | Requires high RAM/CPU/Disk, Epic container license access, and (for client shader/visual checks) Vulkan GPU. |
 
 ---
 
@@ -28,7 +28,7 @@ The workflow blueprint at `.github/workflows/build-ue5-cloud.yml` (`workflow_dis
    - Stage 2 engine module lives strictly under `modules/villa-world/` (`.uproject`, `Config/`, `Source/RealityVilla/`, `Content/`).
    - Dedicated Linux Server builds connect directly to Core Platform REST endpoints (`/api/v1/core/*`) over HTTPS/TLS using verified service credentials.
 2. **Containerized UE5 Build Pipeline**:
-   - Pulls Epic's official container image `ghcr.io/epicgames/unreal-engine:dev-5.4` (or selected 5.x tag) using GitHub Secrets (`GHCR_EPIC_USER`, `GHCR_EPIC_TOKEN`).
+   - Pulls Epic's UE 5.9 container image `ghcr.io/epicgames/unreal-engine:dev-5.9` (only after the tag is confirmed available to the linked Epic/GitHub account) using GitHub Secrets (`GHCR_EPIC_USER`, `GHCR_EPIC_TOKEN`).
    - Executes `RunUAT.sh BuildCookRun` for `LinuxServer` (Headless Dedicated Server), `Linux` (desktop client), or `Android` (UE5 mobile client APK/AAB with ASTC); `Win64` packages require a Windows Server Cloud Runner.
    - Uses a shared **Derived Data Cache (DDC)** directory/bucket (`UE5_SHARED_DDC_DIR`) so incremental cooks take minutes instead of hours.
 3. **Build Artifact Storage (Never Committed to Git)**:
@@ -101,3 +101,47 @@ The following must **never** enter standard Git commits:
    - First execution of `.github/workflows/build-ue5-cloud.yml` (`UnrealBuildTool`, `RunUAT.sh BuildCookRun`) for `LinuxServer`, `Linux`, and `Android` (plus a Windows Runner if `Win64` packaging is requested).
 4. **Live GPU / Rendering / Multiplayer Runtime Verification**:
    - Baking maps/lighting, PSO/Shader compilation, 3D Villa asset validation in Unreal Editor, and multi-player network load testing against the Linux Dedicated Server.
+
+
+---
+
+## 7. UE 5.9 Adoption Decision (2026-12-12)
+
+**Selected engine baseline: Unreal Engine 5.9.** Epic announced UE 5.9 as available on December 10, 2026. The release is particularly relevant to Reality Villa because it expands Python editor automation and Unreal MCP, adds Unreal Assistant integration for external agents, improves animation authoring, adds experimental Gaussian Splats and Dynamic Wind, and introduces an experimental WebAssembly/WebGPU web target. Official release notes: https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-9-release-notes
+
+### 7.1 Production policy
+
+- Use UE 5.9 as the intended project version for all newly authored Unreal project files and C++ modules.
+- Do not silently upgrade existing project assets or engine-generated files. There is currently no committed `modules/villa-world/*.uproject`; therefore there is no existing UE project to migrate.
+- Keep production gameplay, multiplayer authority, persistence, authentication, and spatial voice on stable APIs and separately testable services.
+- Treat Unreal MCP, Unreal Assistant agent workflows, Unreal Canvas, Gaussian Splats, Dynamic Wind, GaiA/Guided Animation, Unreal Animation Framework, and the Web platform as Experimental/Beta where Epic labels them so. They must be optional authoring or presentation capabilities, not hard runtime dependencies.
+- Do not assume a feature is supported on Android just because it exists in the desktop editor. Validate Android packaging, device GPU support, memory, thermals, and sustained frame-time on physical target devices.
+- Do not use the experimental Web target as a replacement for the existing React/Vite spectator and administration site until browser compatibility, payload size, memory, touch input, networking, and mobile performance pass acceptance tests.
+
+### 7.2 AI-assisted Unreal production workflow
+
+Use Unreal MCP + Python editor scripting as an opt-in authoring toolchain:
+1. Agent reads the approved design/spec and proposes a bounded change.
+2. Python/MCP applies the change in an isolated worktree or feature branch.
+3. Agent captures editor state, runs available validation and performance profiling, and reports exact changed assets/classes.
+4. Human review approves the change; Git diff and asset validation are required before merge.
+5. CI builds the affected target on the UE 5.9 runner.
+
+Never give an agent unrestricted production credentials, secrets, payment controls, participant personal data, or permission to publish a release. MCP is a development interface, not a production game backend.
+
+### 7.3 UE 5.9 acceptance gates
+
+Before the engine baseline is considered verified, a real UE 5.9 installation or source build must pass:
+- Open and validate the committed `.uproject` with UE 5.9; verify all required plugins and module descriptors.
+- Compile the Game and Server targets with UnrealBuildTool.
+- Package a Linux Dedicated Server and start it; verify authoritative join/leave and replication with at least two real clients.
+- Package an Android Development build using the exact UE 5.9-supported Android SDK/NDK/JDK toolchain; install and launch it on a physical Android device.
+- Run a 20-minute thermal/performance session on a mid-range Android target and capture Unreal Insights/GPU metrics.
+- Validate reconnect, server loss, API timeout, expired authentication, and graceful shutdown.
+- Record engine commit/build identifier, host OS, SDK/NDK/JDK versions, runner image digest, build logs, test reports, and artifact checksums.
+
+### 7.4 Container and runner caveat
+
+The manual workflow now defaults to the candidate tag `dev-5.9`, but the existence/accessibility of that exact GHCR tag and the internal RunUAT path have **not** been verified by a successful pull/build. The workflow must remain manual. If the image or tag is unavailable, do not fall back silently to 5.4 or another version; use an authorized UE 5.9 source-built runner or update the workflow only after validating the official image and its layout.
+
+No paid runner, GPU, cloud VM, registry plan, or storage is provisioned by this change. Cost approval remains mandatory.
