@@ -19,13 +19,14 @@ import { PlatformError } from '../errors/platform-error.ts';
 import { IdManager } from '../ids/id-manager.ts';
 import type { AccessControlService } from '../rbac/access-control.ts';
 
-const adminApp = getApps().length
-  ? getApp()
-  : initializeApp({
-      projectId: firebaseConfig.projectId,
-    });
-
-const adminAuth = getAuth(adminApp);
+function getFirebaseAdminAuth() {
+  const adminApp = getApps().length
+    ? getApp()
+    : initializeApp({
+        projectId: firebaseConfig.projectId,
+      });
+  return getAuth(adminApp);
+}
 
 export interface AuthenticatedContext {
   actor: VerifiedActor;
@@ -124,7 +125,7 @@ export class IdentityService implements IIdentityContract {
 
     let decoded: DecodedIdToken;
     try {
-      decoded = await adminAuth.verifyIdToken(idToken);
+      decoded = await getFirebaseAdminAuth().verifyIdToken(idToken);
     } catch {
       throw new PlatformError(
         StandardErrorCode.UNAUTHORIZED,

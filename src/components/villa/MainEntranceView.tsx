@@ -16,6 +16,7 @@ export type ProductScreenKey =
 export function MainEntranceView({
   brandName,
   isSignedIn,
+  authEnabled = true,
   userRole,
   publicOverview,
   publicSeasons,
@@ -24,6 +25,7 @@ export function MainEntranceView({
 }: {
   brandName: string;
   isSignedIn: boolean;
+  authEnabled?: boolean;
   userRole?: string;
   publicOverview: PublicVillaOverview | null;
   publicSeasons: SeasonRecord[];
@@ -90,7 +92,7 @@ export function MainEntranceView({
                 <span>Spectator Access</span>
               </button>
 
-              {!isSignedIn && (
+              {authEnabled && !isSignedIn && (
                 <button
                   type="button"
                   onClick={onSignIn}
@@ -107,7 +109,11 @@ export function MainEntranceView({
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-mono text-amber-400">Live Platform Snapshot</span>
               <span className="font-mono text-slate-400">
-                {isSignedIn ? `Role: ${userRole ?? 'spectator'}` : 'Guest Session'}
+                {!authEnabled
+                  ? 'Auth Disabled (Preview)'
+                  : isSignedIn
+                    ? `Role: ${userRole ?? 'spectator'}`
+                    : 'Guest Session'}
               </span>
             </div>
 

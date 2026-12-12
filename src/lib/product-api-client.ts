@@ -24,7 +24,7 @@ import type {
   VillaZoneSpec,
 } from '../../shared/types/world.ts';
 import { buildCoreApiUrl } from './core-api-client.ts';
-import { auth } from './firebase.ts';
+import { auth, authClientEnabled } from './firebase.ts';
 
 async function parseEnvelope<T>(response: Response): Promise<T> {
   const payload = (await response.json()) as ApiEnvelope<T>;
@@ -40,7 +40,7 @@ async function publicOrOptionalAuthFetch(
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set('X-Client-Platform', 'web');
-  if (auth.currentUser) {
+  if (authClientEnabled && auth?.currentUser) {
     try {
       const token = await auth.currentUser.getIdToken();
       headers.set('Authorization', `Bearer ${token}`);
@@ -52,6 +52,9 @@ async function publicOrOptionalAuthFetch(
 }
 
 async function authFetch(routePath: string, init: RequestInit = {}): Promise<Response> {
+  if (!authClientEnabled || !auth) {
+    throw new Error('Authentication is temporarily disabled.');
+  }
   await auth.authStateReady();
   const currentUser = auth.currentUser;
   if (!currentUser) {

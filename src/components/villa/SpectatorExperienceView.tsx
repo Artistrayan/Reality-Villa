@@ -14,6 +14,7 @@ import { ZONE_VISUAL_PROFILES } from './villa-assets.ts';
 
 export function SpectatorExperienceView({
   isSignedIn,
+  authEnabled = true,
   overview,
   selectedZoneId,
   onSelectZone,
@@ -22,6 +23,7 @@ export function SpectatorExperienceView({
   onErrorMessage,
 }: {
   isSignedIn: boolean;
+  authEnabled?: boolean;
   overview: PublicVillaOverview | null;
   selectedZoneId: VillaZoneId;
   onSelectZone: (zoneId: VillaZoneId) => void;
@@ -254,7 +256,12 @@ export function SpectatorExperienceView({
               )}
             </div>
 
-            {!isSignedIn ? (
+            {!authEnabled ? (
+              <div className="p-5 text-xs text-slate-600 dark:text-slate-400">
+                Authentication is temporarily paused. Public Villa camera angles and architectural
+                zone previews remain active above.
+              </div>
+            ) : !isSignedIn ? (
               <div className="p-5 space-y-3 text-xs text-slate-600 dark:text-slate-400">
                 <p>
                   Sign in with Google to query the live non-PII participant directory from the

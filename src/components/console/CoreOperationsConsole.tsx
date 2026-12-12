@@ -77,10 +77,12 @@ export function CoreOperationsConsole({
   onRegisterService,
   onRegisterSelfCore,
   onProbeService,
+  authEnabled = true,
 }: {
   brandDisplay: string;
   brandSlug: string;
   isSignedIn: boolean;
+  authEnabled?: boolean;
   loadingPublic: boolean;
   loadingAuthData: boolean;
   actionBusy: boolean;
@@ -178,6 +180,7 @@ export function CoreOperationsConsole({
           brandName={brandDisplay}
           brandSlug={brandSlug}
           isSignedIn={isSignedIn}
+          authEnabled={authEnabled}
           onSignIn={onSignIn}
           onOpenCoreConsole={() => setActiveTab('overview')}
         />
@@ -225,12 +228,14 @@ export function CoreOperationsConsole({
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
               <div className="text-xs text-slate-500 dark:text-slate-400">Active Role</div>
               <div className="text-lg font-semibold text-slate-900 dark:text-slate-50 font-mono">
-                {identityData?.actor.role ?? 'Unauthenticated'}
+                {!authEnabled ? 'Auth Disabled' : identityData?.actor.role ?? 'Unauthenticated'}
               </div>
               <div className="text-xs text-slate-500 dark:text-slate-400">
-                {identityData
-                  ? `${identityData.permissions.length} permissions`
-                  : 'Sign in required'}
+                {!authEnabled
+                  ? 'Authentication & Firebase paused'
+                  : identityData
+                    ? `${identityData.permissions.length} permissions`
+                    : 'Sign in required'}
               </div>
             </div>
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-1">
@@ -345,7 +350,12 @@ export function CoreOperationsConsole({
             </p>
           </div>
 
-          {!isSignedIn ? (
+          {!authEnabled ? (
+            <p className="text-sm text-amber-800 dark:text-amber-300">
+              Authentication and Firebase are temporarily disabled (`CORE_AUTH_ENABLED=false`).
+              Admin settings mutation is paused while public brand config remains served locally.
+            </p>
+          ) : !isSignedIn ? (
             <p className="text-sm text-slate-600 dark:text-slate-400">
               Sign in with an administrator account to inspect and modify persisted global settings.
             </p>
@@ -479,7 +489,11 @@ export function CoreOperationsConsole({
               </p>
             </div>
 
-            {!isSignedIn ? (
+            {!authEnabled ? (
+              <div className="p-6 text-sm text-amber-800 dark:text-amber-300">
+                Identity &amp; Firebase Authentication are temporarily disabled (preserved for future activation).
+              </div>
+            ) : !isSignedIn ? (
               <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
                 Sign in to inspect identity records.
               </div>
@@ -600,7 +614,11 @@ export function CoreOperationsConsole({
               )}
             </div>
 
-            {!isSignedIn ? (
+            {!authEnabled ? (
+              <div className="p-6 text-sm text-amber-800 dark:text-amber-300">
+                Service registry inspection requires authentication, which is temporarily disabled.
+              </div>
+            ) : !isSignedIn ? (
               <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
                 Sign in to inspect service registry.
               </div>
@@ -815,7 +833,11 @@ export function CoreOperationsConsole({
               </span>
             </div>
 
-            {!isSignedIn ? (
+            {!authEnabled ? (
+              <div className="p-6 text-sm text-amber-800 dark:text-amber-300">
+                Audit log inspection requires authentication, which is temporarily disabled.
+              </div>
+            ) : !isSignedIn ? (
               <div className="p-6 text-sm text-slate-600 dark:text-slate-400">
                 Sign in to inspect audit events.
               </div>

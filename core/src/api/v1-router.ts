@@ -47,6 +47,8 @@ export interface CorePlatformOptions {
   storage?: ICoreStorageProvider;
   rateLimitMax?: number;
   rateLimitWindowMs?: number;
+  firebaseEnabled?: boolean;
+  authEnabled?: boolean;
 }
 
 export interface CorePlatformContainer {
@@ -58,12 +60,16 @@ export interface CorePlatformContainer {
   events: PlatformEventBus;
   audit: AuditLoggerService;
   registry: ServiceRegistryService;
+  firebaseEnabled: boolean;
+  authEnabled: boolean;
   buildHealthReport: () => Promise<HealthProbeReport>;
 }
 
 export function createCorePlatform(options: CorePlatformOptions = {}): CorePlatformContainer {
   const startedAtMs = Date.now();
   const store = options.storage ?? new FirestoreCoreStorage();
+  const firebaseEnabled = options.firebaseEnabled ?? store.engine === 'firestore';
+  const authEnabled = options.authEnabled ?? true;
   const rbac = new AccessControlService();
   const identity = new IdentityService(store, rbac);
   const config = new PlatformConfigService(store);
@@ -182,6 +188,13 @@ export function createCorePlatform(options: CorePlatformOptions = {}): CorePlatf
     next: NextFunction,
   ): Promise<void> => {
     try {
+      if (!authEnabled) {
+        throw new PlatformError(
+          StandardErrorCode.UPSTREAM_UNAVAILABLE,
+          503,
+          'Authentication is temporarily disabled on this server (CORE_AUTH_ENABLED=false).',
+        );
+      }
       const { decoded, idToken } = await identity.verifyBearerToken(req.headers.authorization);
       const actor = await identity.syncAndResolveActor(decoded, idToken);
       if (actor.status !== AccountStatus.ACTIVE) {
@@ -234,6 +247,8 @@ export function createCorePlatform(options: CorePlatformOptions = {}): CorePlatf
         status: 'alive',
         apiVersion: CORE_API_VERSION,
         storageEngine: store.engine,
+        firebaseEnabled,
+        authEnabled,
         eventBusMode: events.mode,
         rateLimiterMode: apiLimiter.mode,
         uptimeSeconds: Math.floor((Date.now() - startedAtMs) / 1000),
@@ -485,7 +500,16 @@ export function createCorePlatform(options: CorePlatformOptions = {}): CorePlatf
   // Public Configuration (Brand Name & Environment)
   router.get('/config/public', (_req: Request, res: Response) => {
     const correlationId = String(res.locals['correlationId']);
-    sendSuccess(res, 200, config.getPublicBrandConfig(), correlationId);
+    sendSuccess(
+      res,
+      200,
+      {
+        ...config.getPublicBrandConfig(),
+        firebaseEnabled,
+        authEnabled,
+      },
+      correlationId,
+    );
   });
 
   // Authenticated Global Configuration
@@ -878,6 +902,8 @@ export function createCorePlatform(options: CorePlatformOptions = {}): CorePlatf
     events,
     audit,
     registry,
+    firebaseEnabled,
+    authEnabled,
     buildHealthReport,
   };
 }

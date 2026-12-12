@@ -30,6 +30,7 @@ function formatIsoShort(iso?: string): string {
 
 export function SeasonManagementView({
   isSignedIn,
+  authEnabled = true,
   identityData,
   publicSeasons,
   onSeasonsUpdated,
@@ -39,6 +40,7 @@ export function SeasonManagementView({
   onErrorMessage,
 }: {
   isSignedIn: boolean;
+  authEnabled?: boolean;
   identityData: IdentityMePayload | null;
   publicSeasons: SeasonRecord[];
   onSeasonsUpdated: (seasons: SeasonRecord[]) => void;
@@ -451,13 +453,13 @@ export function SeasonManagementView({
                 No Season Configured in Firestore Yet
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
-                This screen reads directly from the <span className="font-mono">seasons</span>{' '}
-                collection rather than inventing fake contestants or fake seasons. An administrator
-                can create Season 01 above, or sign in with an operator account.
+                {authEnabled
+                  ? 'This screen reads directly from the seasons collection rather than inventing fake contestants or fake seasons. An administrator can create Season 01 above, or sign in with an operator account.'
+                  : 'Firebase and Authentication are temporarily disabled (preserved for later activation), and no season has been published to local storage yet.'}
               </p>
             </div>
           </div>
-          {!isSignedIn && (
+          {authEnabled && !isSignedIn && (
             <button
               type="button"
               onClick={onSignIn}

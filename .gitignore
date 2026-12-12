@@ -6,6 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+.local-data/
 
 # Native Android client artifacts & secrets
 modules/android-client/.gradle/

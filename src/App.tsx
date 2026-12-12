@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import {
   Activity,
   Calendar,
@@ -13,7 +13,6 @@ import {
   UserCog,
   X,
 } from 'lucide-react';
-import type { PublicBrandConfig } from '../core/src/config/platform-config.ts';
 import type { DispatchedEventRecord } from '../core/src/events/event-bus.ts';
 import {
   AccountStatus,
@@ -36,8 +35,18 @@ import { SeasonManagementView } from './components/villa/SeasonManagementView.ts
 import { SpectatorExperienceView } from './components/villa/SpectatorExperienceView.tsx';
 import { UserAccountView } from './components/villa/UserAccountView.tsx';
 import { VillaWorldView } from './components/villa/VillaWorldView.tsx';
-import { coreApiClient, type IdentityMePayload } from './lib/core-api-client.ts';
-import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
+import {
+  coreApiClient,
+  type IdentityMePayload,
+  type PublicBrandWithFlags,
+} from './lib/core-api-client.ts';
+import {
+  authClientEnabled,
+  firebaseClientEnabled,
+  logOut,
+  signInWithGoogle,
+  subscribeAuthState,
+} from './lib/firebase.ts';
 import { productApiClient } from './lib/product-api-client.ts';
 
 const TOP_NAV_ITEMS: { id: ProductScreenKey; label: string }[] = [
@@ -60,7 +69,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Public product & core state
-  const [publicConfig, setPublicConfig] = useState<PublicBrandConfig | null>(null);
+  const [publicConfig, setPublicConfig] = useState<PublicBrandWithFlags | null>(null);
   const [healthReport, setHealthReport] = useState<HealthProbeReport | null>(null);
   const [openApiPaths, setOpenApiPaths] = useState<string[]>([]);
   const [publicOverview, setPublicOverview] = useState<PublicVillaOverview | null>(null);
@@ -173,12 +182,14 @@ export default function App() {
       setLocaleInput(cfg.defaultLocale);
       setMaintenanceInput(cfg.maintenanceMode);
       setAllowedModulesInput(cfg.allowedModuleIds.join(', '));
-      setPublicConfig({
+      setPublicConfig((prev) => ({
         brandName: cfg.brandName,
         brandSlug: cfg.brandSlug,
         environment: cfg.environment,
         apiVersion: cfg.apiVersion,
-      });
+        firebaseEnabled: prev?.firebaseEnabled ?? firebaseClientEnabled,
+        authEnabled: prev?.authEnabled ?? authClientEnabled,
+      }));
       if (seasonsList.length > 0) {
         setPublicSeasons(seasonsList);
       }
@@ -214,10 +225,10 @@ export default function App() {
   }, [loadPublicBootstrap]);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = subscribeAuthState((user) => {
       setFirebaseUser(user);
       setAuthReady(true);
-      if (user) {
+      if (user && authClientEnabled) {
         void loadAuthenticatedWorkspace();
       } else {
         setIdentityData(null);
@@ -285,12 +296,14 @@ export default function App() {
       });
 
       setSettings(updated);
-      setPublicConfig({
+      setPublicConfig((prev) => ({
         brandName: updated.brandName,
         brandSlug: updated.brandSlug,
         environment: updated.environment,
         apiVersion: updated.apiVersion,
-      });
+        firebaseEnabled: prev?.firebaseEnabled ?? firebaseClientEnabled,
+        authEnabled: prev?.authEnabled ?? authClientEnabled,
+      }));
       document.title = `${updated.brandName}`;
       setFeedbackMessage(`Global configuration saved for "${updated.brandName}".`);
       await loadAuthenticatedWorkspace();
@@ -470,7 +483,11 @@ export default function App() {
             {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
 
-          {firebaseUser ? (
+          {!authClientEnabled ? (
+            <span className="min-h-[38px] px-3 py-1.5 text-xs font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 rounded-lg inline-flex items-center whitespace-nowrap">
+              Auth Paused
+            </span>
+          ) : firebaseUser ? (
             <button
               type="button"
               onClick={handleSignOut}
@@ -494,6 +511,17 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 lg:pb-10 space-y-6">
+        {(!firebaseClientEnabled || !authClientEnabled) && (
+          <div
+            role="status"
+            className="bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 rounded-xl px-4 py-3 text-xs sm:text-sm"
+          >
+            Firebase &amp; Authentication are temporarily disabled (all Firebase config, rules, and
+            auth modules remain intact for re-activation). Public villa views and local server API
+            storage are active.
+          </div>
+        )}
+
         {isOffline && (
           <div
             role="alert"
@@ -542,6 +570,7 @@ export default function App() {
           <MainEntranceView
             brandName={brandDisplay}
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             userRole={identityData?.actor.role}
             publicOverview={publicOverview}
             publicSeasons={publicSeasons}
@@ -562,6 +591,7 @@ export default function App() {
         {activeScreen === 'participant' && (
           <ParticipantExperienceView
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             identityData={identityData}
             zones={publicOverview?.zones ?? []}
             seasons={publicSeasons}
@@ -575,6 +605,7 @@ export default function App() {
         {activeScreen === 'spectator' && (
           <SpectatorExperienceView
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             overview={publicOverview}
             selectedZoneId={selectedZoneId}
             onSelectZone={setSelectedZoneId}
@@ -587,6 +618,7 @@ export default function App() {
         {activeScreen === 'season' && (
           <SeasonManagementView
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             identityData={identityData}
             publicSeasons={publicSeasons}
             onSeasonsUpdated={setPublicSeasons}
@@ -600,6 +632,7 @@ export default function App() {
         {activeScreen === 'apply' && (
           <RegistrationAdmissionView
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             identityData={identityData}
             seasons={publicSeasons}
             onSignIn={() => void handleSignIn()}
@@ -611,6 +644,7 @@ export default function App() {
         {activeScreen === 'account' && (
           <UserAccountView
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             identityData={identityData}
             onSignIn={() => void handleSignIn()}
             onRefreshIdentity={loadAuthenticatedWorkspace}
@@ -624,6 +658,7 @@ export default function App() {
             brandDisplay={brandDisplay}
             brandSlug={brandSlug}
             isSignedIn={Boolean(firebaseUser)}
+            authEnabled={authClientEnabled}
             loadingPublic={loadingPublic}
             loadingAuthData={loadingAuthData}
             actionBusy={actionBusy}
@@ -665,7 +700,7 @@ export default function App() {
             onSignIn={() => void handleSignIn()}
             onRefreshHealth={() => {
               void loadPublicBootstrap();
-              if (firebaseUser) void loadAuthenticatedWorkspace();
+              if (firebaseUser && authClientEnabled) void loadAuthenticatedWorkspace();
             }}
             onSaveDisplayName={(e) => void handleSaveDisplayName(e)}
             onSavePlatformSettings={(e) => void handleSavePlatformSettings(e)}

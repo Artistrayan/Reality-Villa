@@ -15,7 +15,12 @@ import type {
   UserPublicProfile,
   UserRole,
 } from '../../shared/types/core.ts';
-import { auth } from './firebase.ts';
+import { auth, authClientEnabled } from './firebase.ts';
+
+export type PublicBrandWithFlags = PublicBrandConfig & {
+  firebaseEnabled?: boolean;
+  authEnabled?: boolean;
+};
 
 /**
  * Resolves the independent Backend base URL from build-time environment config
@@ -56,6 +61,9 @@ async function publicFetch(routePath: string, init: RequestInit = {}): Promise<R
 }
 
 async function authFetch(routePath: string, init: RequestInit = {}): Promise<Response> {
+  if (!authClientEnabled || !auth) {
+    throw new Error('Authentication is temporarily disabled.');
+  }
   await auth.authStateReady();
   const currentUser = auth.currentUser;
   if (!currentUser) {
@@ -83,9 +91,9 @@ export const coreApiClient = {
     return resolveApiBaseUrl() || '(same-origin)';
   },
 
-  async getPublicConfig(): Promise<PublicBrandConfig> {
+  async getPublicConfig(): Promise<PublicBrandWithFlags> {
     const res = await publicFetch('/api/v1/core/config/public');
-    return parseEnvelope<PublicBrandConfig>(res);
+    return parseEnvelope<PublicBrandWithFlags>(res);
   },
 
   async getHealth(): Promise<HealthProbeReport> {

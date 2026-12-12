@@ -87,7 +87,7 @@ export interface BatchWriteOperation {
  * Swapping FirestoreCoreStorage for a PostgreSQL adapter preserves all Core logic and contracts.
  */
 export interface ICoreStorageProvider {
-  readonly engine: 'firestore' | 'postgresql';
+  readonly engine: 'firestore' | 'postgresql' | 'local-file';
   getDocument<T>(collectionPath: string, docId: string, authContext?: string): Promise<T | null>;
   getDocumentWithVersion<T>(
     collectionPath: string,

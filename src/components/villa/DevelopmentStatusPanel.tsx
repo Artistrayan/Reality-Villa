@@ -1,24 +1,39 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, RefreshCw, XCircle } from 'lucide-react';
-import { testFirestoreConnection, type FirestoreConnectivityState } from '../../lib/firebase.ts';
+import {
+  authClientEnabled,
+  firebaseClientEnabled,
+  testFirestoreConnection,
+  type FirestoreConnectivityState,
+} from '../../lib/firebase.ts';
 import { productApiClient, type ModuleHealthSnapshot } from '../../lib/product-api-client.ts';
 
 interface CapabilityStatusRow {
   area: string;
-  status: 'Implemented' | 'Partially Implemented' | 'Not Implemented';
+  status: 'Implemented' | 'Partially Implemented' | 'Not Implemented' | 'Disabled (Preserved)';
   evidence: string;
 }
 
 const CAPABILITY_MATRIX: CapabilityStatusRow[] = [
   {
-    area: 'Core Platform (Identity, RBAC, Config, Registry, Audit)',
+    area: 'Firebase Firestore & Google Authentication',
+    status: firebaseClientEnabled && authClientEnabled ? 'Implemented' : 'Disabled (Preserved)',
+    evidence:
+      firebaseClientEnabled && authClientEnabled
+        ? 'Live Firebase Auth + Firestore REST + hardened 12-collection rules.'
+        : 'Temporarily paused via feature flags; local JSON storage active with all Firebase files & rules preserved.',
+  },
+  {
+    area: 'Core Platform (Config, Health, OpenAPI, Events)',
     status: 'Implemented',
-    evidence: 'Live Express + Firebase Auth + Firestore REST + hardened 12-collection rules.',
+    evidence: 'Live /api/v1/core backend active cleanly.',
   },
   {
     area: 'Seasons, Admission Review & Single-Ballot Voting',
-    status: 'Implemented',
-    evidence: 'Live /api/v1/seasons backend endpoints, age/consent validation, and voter receipt locking.',
+    status: authClientEnabled ? 'Implemented' : 'Disabled (Preserved)',
+    evidence: authClientEnabled
+      ? 'Live /api/v1/seasons backend endpoints, age/consent validation, and voter receipt locking.'
+      : 'Season public view active; user-authenticated applications & voting paused until Auth is re-enabled.',
   },
   {
     area: 'Participant Presence & Zone Switching',
@@ -141,10 +156,12 @@ export function DevelopmentStatusPanel({
         </div>
 
         <div className="border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-1">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Firestore Link</div>
-          <div className="text-sm font-semibold capitalize">{firestoreState}</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400">Firebase &amp; Auth</div>
+          <div className="text-sm font-semibold capitalize">
+            {firestoreState === 'disabled' ? 'Disabled (Preserved)' : firestoreState}
+          </div>
           <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-            12 rule-enforced collections
+            {firebaseClientEnabled ? '12 rule-enforced collections' : 'Local storage fallback'}
           </div>
         </div>
 
@@ -202,7 +219,7 @@ export function DevelopmentStatusPanel({
                     className={
                       row.status === 'Implemented'
                         ? 'text-emerald-700 dark:text-emerald-400'
-                        : row.status === 'Partially Implemented'
+                        : row.status === 'Partially Implemented' || row.status === 'Disabled (Preserved)'
                           ? 'text-amber-700 dark:text-amber-400'
                           : 'text-slate-500 dark:text-slate-400'
                     }

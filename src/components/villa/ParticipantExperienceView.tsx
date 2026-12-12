@@ -23,6 +23,7 @@ import {
 
 export function ParticipantExperienceView({
   isSignedIn,
+  authEnabled = true,
   identityData,
   zones,
   seasons,
@@ -32,6 +33,7 @@ export function ParticipantExperienceView({
   onErrorMessage,
 }: {
   isSignedIn: boolean;
+  authEnabled?: boolean;
   identityData: IdentityMePayload | null;
   zones: VillaZoneSpec[];
   seasons: SeasonRecord[];
@@ -223,6 +225,28 @@ export function ParticipantExperienceView({
   );
   const currentVisual = ZONE_VISUAL_PROFILES[selectedZone];
   const onlineNow = ownParticipant?.presenceStatus === ParticipantPresenceStatus.ONLINE;
+
+  if (!authEnabled) {
+    return (
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-4">
+        <UserCheck className="w-8 h-8 mx-auto text-amber-600" />
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-50">
+          Participant Room Actions Temporarily Paused
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400 max-w-lg mx-auto">
+          Firebase &amp; Authentication are temporarily disabled (preserved for later activation).
+          You can still inspect all 7 Villa World environments and Spectator architectural previews.
+        </p>
+        <button
+          type="button"
+          onClick={() => onNavigate('world')}
+          className="min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-xl"
+        >
+          Open Villa World Preview
+        </button>
+      </div>
+    );
+  }
 
   if (!isSignedIn) {
     return (

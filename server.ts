@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createServer as createViteServer } from 'vite';
 import { createCorePlatform } from './core/src/index.ts';
+import { LocalFileStorage } from './core/src/storage/local-file-storage.ts';
 import { createWorldModuleRouter } from './modules/villa-world/backend/world-router.ts';
 import { createSeasonModuleRouter } from './modules/seasons/backend/season-router.ts';
+import { getServerFeatureFlags } from './shared/config/platform-features.ts';
 
 dotenv.config();
 
@@ -14,7 +16,12 @@ async function bootstrapServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  const core = createCorePlatform();
+  const flags = getServerFeatureFlags();
+  const core = createCorePlatform({
+    ...(flags.firebaseEnabled ? {} : { storage: new LocalFileStorage() }),
+    firebaseEnabled: flags.firebaseEnabled,
+    authEnabled: flags.authEnabled,
+  });
   const worldModule = createWorldModuleRouter(core);
   const seasonModule = createSeasonModuleRouter(core);
 

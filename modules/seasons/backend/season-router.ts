@@ -68,6 +68,13 @@ export function createSeasonModuleRouter(core: CorePlatformContainer): SeasonMod
     next: NextFunction,
   ): Promise<void> => {
     try {
+      if (!core.authEnabled) {
+        throw new PlatformError(
+          StandardErrorCode.UPSTREAM_UNAVAILABLE,
+          503,
+          'Authentication is temporarily disabled on this server (CORE_AUTH_ENABLED=false).',
+        );
+      }
       const { decoded, idToken } = await core.identity.verifyBearerToken(req.headers.authorization);
       const actor = await core.identity.syncAndResolveActor(decoded, idToken);
       if (actor.status !== AccountStatus.ACTIVE) {

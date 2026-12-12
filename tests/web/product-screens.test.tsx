@@ -271,4 +271,88 @@ describe('Reality Villa Interactive Web Screens (SSR Render & Truthful State)', 
     expect(devHtml).toContain('Live WebRTC / Pixel Streaming Video Feed');
     expect(devHtml).toContain('Not Implemented');
   });
+
+  it('renders all screens cleanly when authEnabled={false} without exposing active sign-in gates', async () => {
+    const { ParticipantExperienceView } = await import(
+      '../../src/components/villa/ParticipantExperienceView.tsx'
+    );
+    const entranceHtml = renderToStaticMarkup(
+      <MainEntranceView
+        brandName="Reality Villa"
+        isSignedIn={false}
+        authEnabled={false}
+        publicOverview={TEST_OVERVIEW}
+        publicSeasons={[TEST_SEASON]}
+        onNavigate={() => undefined}
+        onSignIn={() => undefined}
+      />,
+    );
+    const participantHtml = renderToStaticMarkup(
+      <ParticipantExperienceView
+        isSignedIn={false}
+        authEnabled={false}
+        identityData={null}
+        zones={TEST_ZONES}
+        seasons={[TEST_SEASON]}
+        onSignIn={() => undefined}
+        onNavigate={() => undefined}
+        onStatusMessage={() => undefined}
+        onErrorMessage={() => undefined}
+      />,
+    );
+    const spectatorHtml = renderToStaticMarkup(
+      <SpectatorExperienceView
+        isSignedIn={false}
+        authEnabled={false}
+        overview={TEST_OVERVIEW}
+        selectedZoneId={VillaZoneId.LIVING_LOUNGE}
+        onSelectZone={() => undefined}
+        onSignIn={() => undefined}
+        onNavigate={() => undefined}
+        onErrorMessage={() => undefined}
+      />,
+    );
+    const seasonHtml = renderToStaticMarkup(
+      <SeasonManagementView
+        isSignedIn={false}
+        authEnabled={false}
+        identityData={null}
+        publicSeasons={[TEST_SEASON]}
+        onSeasonsUpdated={() => undefined}
+        onSignIn={() => undefined}
+        onNavigate={() => undefined}
+        onStatusMessage={() => undefined}
+        onErrorMessage={() => undefined}
+      />,
+    );
+    const applyHtml = renderToStaticMarkup(
+      <RegistrationAdmissionView
+        isSignedIn={false}
+        authEnabled={false}
+        identityData={null}
+        seasons={[TEST_SEASON]}
+        onSignIn={() => undefined}
+        onStatusMessage={() => undefined}
+        onErrorMessage={() => undefined}
+      />,
+    );
+    const accountHtml = renderToStaticMarkup(
+      <UserAccountView
+        isSignedIn={false}
+        authEnabled={false}
+        identityData={null}
+        onSignIn={() => undefined}
+        onRefreshIdentity={async () => undefined}
+        onStatusMessage={() => undefined}
+        onErrorMessage={() => undefined}
+      />,
+    );
+
+    expect(entranceHtml).not.toContain('Sign in with Google');
+    expect(participantHtml).toContain('temporarily disabled');
+    expect(spectatorHtml).toContain('temporarily paused');
+    expect(seasonHtml).not.toContain('Sign in to Vote');
+    expect(applyHtml).toContain('currently disabled');
+    expect(accountHtml).toContain('Temporarily Disabled');
+  });
 });

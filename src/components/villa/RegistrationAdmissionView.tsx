@@ -26,6 +26,7 @@ const STATUS_TIMELINE: AdmissionStatus[] = [
 
 export function RegistrationAdmissionView({
   isSignedIn,
+  authEnabled = true,
   identityData,
   seasons,
   onSignIn,
@@ -33,6 +34,7 @@ export function RegistrationAdmissionView({
   onErrorMessage,
 }: {
   isSignedIn: boolean;
+  authEnabled?: boolean;
   identityData: IdentityMePayload | null;
   seasons: SeasonRecord[];
   onSignIn: () => void;
@@ -210,7 +212,18 @@ export function RegistrationAdmissionView({
         </div>
       </section>
 
-      {!isSignedIn ? (
+      {!authEnabled ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
+          <UserPlus className="w-8 h-8 mx-auto text-amber-600" />
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
+            Contestant Applications Temporarily Paused
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+            Firebase &amp; Authentication are currently disabled (preserved for later activation).
+            Verified applications require an active user identity once re-enabled.
+          </p>
+        </div>
+      ) : !isSignedIn ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-4">
           <UserPlus className="w-8 h-8 mx-auto text-amber-600" />
           <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">

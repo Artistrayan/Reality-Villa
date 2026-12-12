@@ -229,12 +229,14 @@ export function ProductShowcase({
   onOpenCoreConsole,
   onSignIn,
   isSignedIn,
+  authEnabled = true,
 }: {
   brandName: string;
   brandSlug: string;
   onOpenCoreConsole: () => void;
   onSignIn: () => void;
   isSignedIn: boolean;
+  authEnabled?: boolean;
 }) {
   const [selectedZoneId, setSelectedZoneId] = useState<string>(VILLA_ZONES[0].id);
   const [selectedTier, setSelectedTier] = useState<string>('Medium');
@@ -266,7 +268,7 @@ export function ProductShowcase({
 
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3">
-              {isSignedIn ? (
+              {isSignedIn || !authEnabled ? (
                 <button
                   type="button"
                   onClick={onOpenCoreConsole}

@@ -10,6 +10,7 @@ import { productApiClient } from '../../lib/product-api-client.ts';
 
 export function UserAccountView({
   isSignedIn,
+  authEnabled = true,
   identityData,
   onSignIn,
   onRefreshIdentity,
@@ -17,6 +18,7 @@ export function UserAccountView({
   onErrorMessage,
 }: {
   isSignedIn: boolean;
+  authEnabled?: boolean;
   identityData: IdentityMePayload | null;
   onSignIn: () => void;
   onRefreshIdentity: () => Promise<void>;
@@ -88,6 +90,21 @@ export function UserAccountView({
       setBusy(false);
     }
   };
+
+  if (!authEnabled) {
+    return (
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center space-y-3">
+        <UserCog className="w-8 h-8 mx-auto text-amber-600" />
+        <h1 className="text-xl font-bold text-slate-900 dark:text-slate-50">
+          Account &amp; Authentication Temporarily Disabled
+        </h1>
+        <p className="text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
+          Firebase &amp; Authentication are paused via feature flags and preserved intact for future
+          activation. Personal profiles, visibility settings, and history resume once enabled.
+        </p>
+      </div>
+    );
+  }
 
   if (!isSignedIn) {
     return (
