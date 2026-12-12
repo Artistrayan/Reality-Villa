@@ -52,6 +52,8 @@ jobs:
           fetch-depth: 0
 
       - name: Validate runner, Docker and UE5 project
+        env:
+          UE_CONTAINER_TAG: ${{ inputs.ue_container_tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -71,11 +73,11 @@ jobs:
           fi
           printf 'UE_PROJECT_REL=%s\n' "${projects[0]}" >> "$GITHUB_ENV"
 
-          if [ -z "${{ inputs.ue_container_tag }}" ]; then
+          if [ -z "$UE_CONTAINER_TAG" ]; then
             echo "::error::UE container tag is empty."
             exit 1
           fi
-          if [[ ! "${{ inputs.ue_container_tag }}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+          if [[ ! "$UE_CONTAINER_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
             echo "::error::UE container tag contains unsupported characters."
             exit 1
           fi
