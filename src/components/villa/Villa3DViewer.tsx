@@ -694,7 +694,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     const handlePointerMoveTouch = (event: PointerEvent) => {
       if (event.pointerType !== 'touch') return;
-      if (event.pointerId !== movePointerId && event.pointerId !== lookPointerId) return;
+      if (event.pointerId !== lookPointerId) return;
       event.preventDefault();
 
       if (event.pointerId === lookPointerId) {
