@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
-import { Camera, Moon, Sun, RotateCcw, Footprints, Sparkles, Navigation, X, Box, MousePointer } from 'lucide-react';
+import { Camera, Moon, Sun, RotateCcw, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
 
 interface Villa3DViewerProps {
@@ -8,25 +8,40 @@ interface Villa3DViewerProps {
   initialZoneId?: VillaZoneId;
 }
 
+interface InteractivePropItem {
+  name: string;
+  category: string;
+  pos: [number, number, number];
+  box: THREE.Box3;
+  mesh: THREE.Mesh;
+  isActivated: boolean;
+  actionMessage: string;
+}
+
 export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [activeZoneName, setActiveZoneName] = useState('1. Main Entrance & Reception');
-  const [cameraMode, setCameraMode] = useState<'3P' | '1P'>('3P');
+  const [cameraMode, setCameraMode] = useState<'1P' | '3P'>('1P');
   const [isNight, setIsNight] = useState(false);
+  const [autoMode, setAutoMode] = useState(true);
+  const [currentTimeStr, setCurrentTimeStr] = useState('');
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [showZoneMenu, setShowZoneMenu] = useState(false);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
 
   const stateRef = useRef({
-    pos: new THREE.Vector3(-1240, 96, 0),
+    pos: new THREE.Vector3(-1240, 0, 0),
     yaw: 0,
     pitch: 0,
-    cameraMode: '3P' as '3P' | '1P',
+    cameraMode: '1P' as '1P' | '3P',
     isNight: false,
     keys: { w: false, a: false, s: false, d: false, shift: false },
+    touchMoveDir: new THREE.Vector2(0, 0),
   });
 
-  const doorsRef = useRef<{ name: string; pos: number[]; isOpen: boolean; mesh: THREE.Mesh }[]>([]);
+  const doorsRef = useRef<{ name: string; pos: number[]; isOpen: boolean; box: THREE.Box3; mesh: THREE.Mesh }[]>([]);
+  const propsRef = useRef<InteractivePropItem[]>([]);
+  const wallBoxesRef = useRef<THREE.Box3[]>([]);
   const feedbackTimerRef = useRef<number | null>(null);
 
   const showFeedback = useCallback((msg: string) => {
@@ -34,6 +49,27 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
     feedbackTimerRef.current = window.setTimeout(() => setFeedbackMessage(null), 3500);
   }, []);
+
+  useEffect(() => {
+    const updateClockAndLighting = () => {
+      const now = new Date();
+      const hours = now.getHours();
+      const minutes = now.getMinutes();
+      const seconds = now.getSeconds();
+      const timeStr = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+      setCurrentTimeStr(timeStr);
+
+      if (autoMode) {
+        // Automatic Day (6:00 to 18:00) / Night (18:00 to 6:00)
+        const night = hours < 6 || hours >= 18;
+        setIsNight(night);
+        stateRef.current.isNight = night;
+      }
+    };
+    updateClockAndLighting();
+    const interval = setInterval(updateClockAndLighting, 1000);
+    return () => clearInterval(interval);
+  }, [autoMode]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -70,83 +106,108 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const lawnMat = new THREE.MeshStandardMaterial({ color: 0x285c24, roughness: 0.9 });
     const fabricMat = new THREE.MeshStandardMaterial({ color: 0xb8b0a6, roughness: 0.8 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xc49a45, roughness: 0.3, metalness: 0.8 });
+    const applianceMat = new THREE.MeshStandardMaterial({ color: 0xd0d4dc, roughness: 0.2, metalness: 0.9 });
+    const tvScreenMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.1, emissive: new THREE.Color(0x112244) });
+    const mirrorMat = new THREE.MeshStandardMaterial({ color: 0x90a4ae, roughness: 0.05, metalness: 0.95 });
 
     const villaGroup = new THREE.Group();
     scene.add(villaGroup);
 
-    const addBox = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material) => {
+    const wallBoxes: THREE.Box3[] = [];
+
+    const addBox = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, isCollidable = true) => {
       const geom = new THREE.BoxGeometry(w, h, d);
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       villaGroup.add(mesh);
+
+      if (isCollidable) {
+        const box = new THREE.Box3().setFromObject(mesh);
+        wallBoxes.push(box);
+      }
       return mesh;
     };
 
-    // Slabs & Floors
-    addBox(-400, -12, 0, 2000, 24, 3050, travertineMat);
-    addBox(-1550, -12, 0, 300, 22, 900, travertineMat);
-    addBox(1280, -12, -75, 1360, 22, 3150, travertineMat);
-    addBox(2380, -16, 0, 840, 20, 3400, lawnMat);
+    // Slabs & Floors (Non-collidable)
+    addBox(-400, -12, 0, 2000, 24, 3050, travertineMat, false);
+    addBox(-1550, -12, 0, 300, 22, 900, travertineMat, false);
+    addBox(1280, -12, -75, 1360, 22, 3150, travertineMat, false);
+    addBox(2380, -16, 0, 840, 20, 3400, lawnMat, false);
 
-    // Perimeter walls
-    addBox(-1770, 70, 0, 40, 160, 3450, slateMat);
-    addBox(2800, 70, 0, 40, 160, 3450, slateMat);
-    addBox(500, 70, 1720, 4600, 160, 40, slateMat);
-    addBox(500, 70, -1770, 4600, 160, 40, slateMat);
+    // Ceilings (Non-collidable)
+    addBox(-400, 370, 0, 2020, 30, 3090, plasterMat, false);
 
-    // Ceilings
-    addBox(-400, 370, 0, 2020, 30, 3090, plasterMat);
+    // Perimeter walls (Collidable)
+    addBox(-1770, 180, 0, 40, 360, 3450, slateMat, true);
+    addBox(2800, 180, 0, 40, 360, 3450, slateMat, true);
+    addBox(500, 180, 1720, 4600, 360, 40, slateMat, true);
+    addBox(500, 180, -1770, 4600, 360, 40, slateMat, true);
 
-    // Walls
-    addBox(-1400, 180, 305, 24, 360, 290, plasterMat);
-    addBox(-1400, 180, -305, 24, 360, 290, plasterMat);
-    addBox(-400, 180, 1500, 2000, 360, 24, plasterMat);
-    addBox(-600, 180, -1550, 1600, 360, 24, plasterMat);
-    addBox(-400, 180, 300, 24, 360, 1200, plasterMat);
-    addBox(-500, 180, 550, 1800, 360, 24, plasterMat);
-    addBox(-400, 180, -550, 2000, 360, 24, plasterMat);
-    addBox(600, 180, 0, 24, 360, 3050, glassMat);
+    // Interior Walls (Collidable)
+    addBox(-1400, 180, 305, 24, 360, 290, plasterMat, true);
+    addBox(-1400, 180, -305, 24, 360, 290, plasterMat, true);
+    addBox(-400, 180, 1500, 2000, 360, 24, plasterMat, true);
+    addBox(-600, 180, -1550, 1600, 360, 24, plasterMat, true);
+    addBox(-400, 180, 300, 24, 360, 1200, plasterMat, true);
+    addBox(-500, 180, 550, 1800, 360, 24, plasterMat, true);
+    addBox(-400, 180, -550, 2000, 360, 24, plasterMat, true);
+    addBox(600, 180, 0, 24, 360, 3050, glassMat, true);
 
-    // Swimming Pool
+    // Swimming Pool Basin (Collidable)
     const poolX = 1425, poolZ = 200;
-    addBox(poolX, -75, poolZ, 750, 150, 800, slateMat);
-    addBox(poolX, -82, poolZ, 710, 140, 760, travertineMat);
-    addBox(poolX, -16, poolZ, 700, 6, 750, waterMat);
+    addBox(poolX, -75, poolZ, 750, 150, 800, slateMat, true);
+    addBox(poolX, -82, poolZ, 710, 140, 760, travertineMat, false);
+    addBox(poolX, -16, poolZ, 700, 6, 750, waterMat, false);
 
-    // Furniture
-    addBox(100, 30, -40, 320, 50, 95, fabricMat);
-    addBox(100, 55, -85, 320, 60, 30, fabricMat);
-    addBox(240, 30, -150, 90, 50, 180, fabricMat);
-    addBox(100, 22, -40, 120, 35, 160, goldMat);
-    addBox(-130, 45, 1080, 105, 90, 290, travertineMat);
-    addBox(300, 40, 1060, 120, 75, 260, walnutMat);
-    addBox(-1160, 35, -1120, 220, 50, 190, walnutMat);
-    addBox(-500, 35, -1240, 210, 50, 170, walnutMat);
-    addBox(-900, 30, 1260, 300, 50, 90, fabricMat);
-    addBox(-1160, 30, 980, 90, 50, 240, fabricMat);
-    addBox(1280, 310, -1150, 800, 24, 520, slateMat);
-    addBox(1280, 24, -1150, 150, 75, 270, walnutMat);
+    wallBoxesRef.current = wallBoxes;
 
-    // Cypress trees
-    const treePositions = [
-      [2160, 1180], [2440, 620], [2380, -40], [2460, -760], [2200, -1380], [-1560, 1120], [-1560, -1120]
-    ];
-    treePositions.forEach(([tx, tz]) => {
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 280), walnutMat);
-      trunk.position.set(tx, 140, tz);
-      villaGroup.add(trunk);
-      const leaves = new THREE.Mesh(new THREE.SphereGeometry(90, 8, 8), lawnMat);
-      leaves.position.set(tx, 320, tz);
-      villaGroup.add(leaves);
-    });
+    // --- Comprehensive Villa Living Amenities & Interactive Props ---
+    const createInteractiveProp = (name: string, category: string, px: number, py: number, pz: number, w: number, h: number, d: number, mat: THREE.Material, actionMessage: string) => {
+      const mesh = addBox(px, py, pz, w, h, d, mat, true);
+      const box = new THREE.Box3().setFromObject(mesh);
+      propsRef.current.push({ name, category, pos: [px, py, pz], box, mesh, isActivated: false, actionMessage });
+    };
 
-    doorsRef.current = [
-      { name: 'Main Living Glass Doors', pos: [-388, 0, 0], isOpen: true, mesh: addBox(-388, 130, 0, 16, 260, 260, glassMat) },
-      { name: 'Social Lounge Acoustic Doors', pos: [-388, 1010, 0], isOpen: false, mesh: addBox(-388, 130, 1010, 16, 260, 260, walnutMat) },
-      { name: 'Pool Terrace Glass Sliders', pos: [588, 0, 0], isOpen: true, mesh: addBox(588, 130, 0, 16, 260, 440, glassMat) },
-    ];
+    // 1. Kitchen Appliances & Dining
+    createInteractiveProp('Smart Refrigerator', 'Kitchen', -350, 90, 1450, 70, 180, 70, applianceMat, 'Opened Refrigerator · Dispensed chilled sparkling water.');
+    createInteractiveProp('Oven & Induction Stove', 'Kitchen', -200, 50, 1450, 80, 100, 70, applianceMat, 'Turned on Induction Stove & Baking Oven.');
+    createInteractiveProp('Dishwasher', 'Kitchen', -100, 40, 1450, 60, 80, 65, applianceMat, 'Started Dishwasher cycle (Eco 45°C).');
+    createInteractiveProp('Espresso Barista Machine', 'Kitchen', -130, 95, 1080, 45, 55, 45, goldMat, 'Brewing double-shot artisan Espresso Macchiato.');
+    createInteractiveProp('8-Seat Banquet Dining Table', 'Dining', 300, 40, 1060, 120, 75, 260, walnutMat, 'Set dining table lighting and placemats.');
+
+    // 2. Living Room & Entertainment
+    createInteractiveProp('OLED Smart 4K Television', 'Living Room', 580, 200, 0, 12, 140, 260, tvScreenMat, 'Turned on Smart TV · Streaming Villa Ambient Channel.');
+    createInteractiveProp('Sectional Designer Sofa', 'Living Room', 100, 30, -40, 320, 50, 95, fabricMat, 'Adjusted cushions on Sectional Sofa.');
+    createInteractiveProp('Travertine Coffee Table', 'Living Room', 100, 22, -40, 120, 35, 160, goldMat, 'Organized magazines on Coffee Table.');
+
+    // 3. Bedrooms & Makeup / Dressing Room
+    createInteractiveProp('King Master Bed', 'Bedroom', -1160, 35, -1120, 220, 50, 190, walnutMat, 'Fluffed Master Bed pillows and duvet.');
+    createInteractiveProp('Wardrobe Walk-in Closet', 'Bedroom', -1080, 115, -1485, 220, 230, 68, walnutMat, 'Opened Walk-in Wardrobe & selected evening attire.');
+    createInteractiveProp('Hollywood Makeup Vanity & Mirror', 'Makeup Room', -500, 100, -1480, 100, 180, 50, mirrorMat, 'Turned on Vanity Hollywood Mirror Lights & Cosmetics Station.');
+    createInteractiveProp('Guest Suite Bed', 'Guest Suite', -500, 35, -1240, 210, 50, 170, walnutMat, 'Prepared Guest Suite bed.');
+
+    // 4. Gym / Sports & Fitness Zone
+    createInteractiveProp('Professional Treadmill', 'Gym & Fitness', 1280, 50, -1400, 85, 130, 180, slateMat, 'Started Treadmill (Speed: 8.5 km/h, Incline: 3%).');
+    createInteractiveProp('Dumbbell & Kettlebell Rack', 'Gym & Fitness', 1650, 70, -1400, 60, 140, 180, applianceMat, 'Selected 18kg Dumbbells for workout.');
+    createInteractiveProp('Yoga & Pilates Station', 'Gym & Fitness', 1000, 10, -1400, 200, 5, 200, fabricMat, 'Unrolled Yoga Mat for core stretch session.');
+
+    // 5. Switches & Lighting Controls in each zone
+    createInteractiveProp('Master Living Light Switch', 'Lighting', -380, 150, -200, 10, 12, 10, goldMat, 'Toggled Living Room Architectural Lights.');
+    createInteractiveProp('Kitchen Appliance Power Hub', 'Lighting', -350, 150, 900, 10, 12, 10, goldMat, 'Toggled Kitchen Power Mains.');
+    createInteractiveProp('Poolside Deck Light Switch', 'Lighting', 580, 150, 500, 10, 12, 10, goldMat, 'Toggled Garden & Underwater Pool Lights.');
+
+    // Doors
+    const createDoor = (name: string, px: number, py: number, pz: number, w: number, h: number, d: number, mat: THREE.Material, isOpen: boolean) => {
+      const mesh = addBox(px, py, pz, w, h, d, mat, !isOpen);
+      const box = new THREE.Box3().setFromObject(mesh);
+      doorsRef.current.push({ name, pos: [px, py, pz], isOpen, box, mesh });
+    };
+
+    createDoor('Main Living Glass Doors', -388, 130, 0, 16, 260, 260, glassMat, true);
+    createDoor('Social Lounge Acoustic Doors', -388, 130, 1010, 16, 260, 260, walnutMat, false);
+    createDoor('Pool Terrace Glass Sliders', 588, 130, 0, 16, 260, 440, glassMat, true);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       const k = stateRef.current.keys;
@@ -156,7 +217,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (e.code === 'KeyD' || e.code === 'ArrowRight') k.d = true;
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') k.shift = true;
       if (e.code === 'KeyV') {
-        const nextMode = stateRef.current.cameraMode === '3P' ? '1P' : '3P';
+        const nextMode = stateRef.current.cameraMode === '1P' ? '3P' : '1P';
         stateRef.current.cameraMode = nextMode;
         setCameraMode(nextMode);
         showFeedback(`Switched to ${nextMode} camera mode`);
@@ -168,16 +229,31 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         showFeedback(nextNight ? 'Switched to Night lighting' : 'Switched to Daylight');
       }
       if (e.code === 'KeyH') {
-        stateRef.current.pos.set(-1240, 96, 0);
+        stateRef.current.pos.set(-1240, 0, 0);
         showFeedback('Returned to Main Entrance & Reception');
       }
       if (e.code === 'KeyE') {
+        // Check doors
         doorsRef.current.forEach((door) => {
           const dist = new THREE.Vector3(door.pos[0], stateRef.current.pos.y, door.pos[2]).distanceTo(stateRef.current.pos);
           if (dist < 350) {
             door.isOpen = !door.isOpen;
             door.mesh.visible = !door.isOpen;
+            if (door.isOpen) {
+              door.box.makeEmpty();
+            } else {
+              door.box.setFromObject(door.mesh);
+            }
             showFeedback(`${door.isOpen ? 'Opened' : 'Closed'} ${door.name}`);
+          }
+        });
+
+        // Check props/appliances/switches
+        propsRef.current.forEach((prop) => {
+          const dist = new THREE.Vector3(prop.pos[0], stateRef.current.pos.y, prop.pos[2]).distanceTo(stateRef.current.pos);
+          if (dist < 320) {
+            prop.isActivated = !prop.isActivated;
+            showFeedback(`[${prop.category}] ${prop.name}: ${prop.actionMessage}`);
           }
         });
       }
@@ -195,10 +271,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
 
-    // Pointer Lock & Mouse Look for 360-degree free camera rotation
     const handlePointerMove = (e: MouseEvent) => {
       if (document.pointerLockElement !== container) return;
-      const sensitivity = 0.0035;
+      const sensitivity = 0.0028;
       stateRef.current.yaw -= e.movementX * sensitivity;
       stateRef.current.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, stateRef.current.pitch - e.movementY * sensitivity));
     };
@@ -217,39 +292,86 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     document.addEventListener('mousemove', handlePointerMove);
     document.addEventListener('pointerlockchange', handlePointerLockChange);
 
-    // Touch look support for mobile
-    let touchStartX = 0;
-    let touchStartY = 0;
-    let isTouchingLook = false;
+    // Touch Controls
+    let leftTouchId: number | null = null;
+    let rightTouchId: number | null = null;
+    let leftTouchOrigin = { x: 0, y: 0 };
+    let rightTouchLast = { x: 0, y: 0 };
 
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 1) {
-        const t = e.touches[0];
-        if (t.clientX > window.innerWidth * 0.3) {
-          touchStartX = t.clientX;
-          touchStartY = t.clientY;
-          isTouchingLook = true;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.clientX < window.innerWidth * 0.5 && leftTouchId === null) {
+          leftTouchId = t.identifier;
+          leftTouchOrigin = { x: t.clientX, y: t.clientY };
+        } else if (t.clientX >= window.innerWidth * 0.5 && rightTouchId === null) {
+          rightTouchId = t.identifier;
+          rightTouchLast = { x: t.clientX, y: t.clientY };
         }
       }
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!isTouchingLook || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      const dx = t.clientX - touchStartX;
-      const dy = t.clientY - touchStartY;
-      touchStartX = t.clientX;
-      touchStartY = t.clientY;
-
-      stateRef.current.yaw -= dx * 0.005;
-      stateRef.current.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, stateRef.current.pitch - dy * 0.005));
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === leftTouchId) {
+          const dx = t.clientX - leftTouchOrigin.x;
+          const dy = t.clientY - leftTouchOrigin.y;
+          const maxRadius = 60.0;
+          const length = Math.hypot(dx, dy);
+          const factor = length > maxRadius ? maxRadius / length : 1.0;
+          stateRef.current.touchMoveDir.set(
+            THREE.MathUtils.clamp((dx * factor) / maxRadius, -1, 1),
+            THREE.MathUtils.clamp((-dy * factor) / maxRadius, -1, 1)
+          );
+        } else if (t.identifier === rightTouchId) {
+          const dx = t.clientX - rightTouchLast.x;
+          const dy = t.clientY - rightTouchLast.y;
+          rightTouchLast = { x: t.clientX, y: t.clientY };
+          stateRef.current.yaw -= dx * 0.004;
+          stateRef.current.pitch = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, stateRef.current.pitch - dy * 0.004));
+        }
+      }
     };
 
-    const handleTouchEnd = () => { isTouchingLook = false; };
+    const handleTouchEnd = (e: TouchEvent) => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === leftTouchId) {
+          leftTouchId = null;
+          stateRef.current.touchMoveDir.set(0, 0);
+        }
+        if (t.identifier === rightTouchId) {
+          rightTouchId = null;
+        }
+      }
+    };
 
     container.addEventListener('touchstart', handleTouchStart);
     container.addEventListener('touchmove', handleTouchMove);
     container.addEventListener('touchend', handleTouchEnd);
+
+    const checkCollision = (targetPos: THREE.Vector3): boolean => {
+      const playerRadius = 35.0;
+      const playerBox = new THREE.Box3(
+        new THREE.Vector3(targetPos.x - playerRadius, -100, targetPos.z - playerRadius),
+        new THREE.Vector3(targetPos.x + playerRadius, 300, targetPos.z + playerRadius)
+      );
+
+      for (const box of wallBoxesRef.current) {
+        if (playerBox.intersectsBox(box)) return true;
+      }
+
+      for (const door of doorsRef.current) {
+        if (!door.isOpen && playerBox.intersectsBox(door.box)) return true;
+      }
+
+      for (const prop of propsRef.current) {
+        if (playerBox.intersectsBox(prop.box)) return true;
+      }
+
+      return false;
+    };
 
     let animationFrameId: number;
     const clock = new THREE.Clock();
@@ -258,7 +380,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       animationFrameId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.1);
       const st = stateRef.current;
-      const speed = (st.keys.shift ? 700 : 380) * dt;
+      const speed = (st.keys.shift ? 650 : 350) * dt;
 
       const forward = new THREE.Vector3(Math.sin(st.yaw), 0, Math.cos(st.yaw));
       const right = new THREE.Vector3(Math.cos(st.yaw), 0, -Math.sin(st.yaw));
@@ -269,13 +391,29 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (st.keys.d) moveDir.add(right);
       if (st.keys.a) moveDir.sub(right);
 
+      if (st.touchMoveDir.lengthSq() > 0) {
+        moveDir.addScaledVector(forward, st.touchMoveDir.y);
+        moveDir.addScaledVector(right, st.touchMoveDir.x);
+      }
+
       if (moveDir.lengthSq() > 0) {
         moveDir.normalize();
-        st.pos.addScaledVector(moveDir, speed);
+        const proposedPos = st.pos.clone().addScaledVector(moveDir, speed);
+
+        const posXOnly = new THREE.Vector3(proposedPos.x, st.pos.y, st.pos.z);
+        if (!checkCollision(posXOnly)) {
+          st.pos.x = proposedPos.x;
+        }
+
+        const posZOnly = new THREE.Vector3(st.pos.x, st.pos.y, proposedPos.z);
+        if (!checkCollision(posZOnly)) {
+          st.pos.z = proposedPos.z;
+        }
       }
 
       st.pos.x = Math.max(-1700, Math.min(2750, st.pos.x));
       st.pos.z = Math.max(-1700, Math.min(1600, st.pos.z));
+      st.pos.y = 0;
 
       const x = st.pos.x;
       const z = st.pos.z;
@@ -283,7 +421,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (x >= 600) {
         roomName = z < -650 ? '7. Outdoor Recreation Area' : '4. Garden & Swimming Pool';
       } else if (z <= -550) {
-        roomName = '5. Bedrooms & Private Suites';
+        roomName = z < -1100 ? 'Makeup & Dressing Room' : '5. Bedrooms & Private Suites';
       } else if (z >= 550) {
         roomName = x < -400 ? '6. Conversation & Social Lounge' : '3. Kitchen & Dining Area';
       } else if (x < -400) {
@@ -305,19 +443,19 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         }
       }
 
-      const headPos = st.pos.clone().add(new THREE.Vector3(0, 120, 0));
+      const eyePos = st.pos.clone().add(new THREE.Vector3(0, 168, 0));
       if (st.cameraMode === '1P') {
-        camera.position.copy(headPos);
+        camera.position.copy(eyePos);
       } else {
         const offset = new THREE.Vector3(
-          -Math.sin(st.yaw) * 320,
-          180 - Math.sin(st.pitch) * 120,
-          -Math.cos(st.yaw) * 320
+          -Math.sin(st.yaw) * 260,
+          220 - Math.sin(st.pitch) * 100,
+          -Math.cos(st.yaw) * 260
         );
-        camera.position.copy(headPos).add(offset);
+        camera.position.copy(eyePos).add(offset);
       }
 
-      const lookTarget = headPos.clone().add(new THREE.Vector3(
+      const lookTarget = eyePos.clone().add(new THREE.Vector3(
         Math.sin(st.yaw) * Math.cos(st.pitch) * 500,
         Math.sin(st.pitch) * 500,
         Math.cos(st.yaw) * Math.cos(st.pitch) * 500
@@ -357,7 +495,20 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (dist < 450) {
         door.isOpen = !door.isOpen;
         door.mesh.visible = !door.isOpen;
+        if (door.isOpen) {
+          door.box.makeEmpty();
+        } else {
+          door.box.setFromObject(door.mesh);
+        }
         showFeedback(`${door.isOpen ? 'Opened' : 'Closed'} ${door.name}`);
+      }
+    });
+
+    propsRef.current.forEach((prop) => {
+      const dist = new THREE.Vector3(prop.pos[0], stateRef.current.pos.y, prop.pos[2]).distanceTo(stateRef.current.pos);
+      if (dist < 400) {
+        prop.isActivated = !prop.isActivated;
+        showFeedback(`[${prop.category}] ${prop.name}: ${prop.actionMessage}`);
       }
     });
   };
@@ -371,14 +522,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           </div>
           <div>
             <div className="text-sm font-bold flex items-center gap-2">
-              <span>Reality Villa — 3D Browser Preview</span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                360° Free Camera
+              <span>Reality Villa — Fully Furnished &amp; Usable Amenities</span>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                Kitchen · Gym · Makeup · TV · Outlets
               </span>
             </div>
-            <div className="text-xs text-amber-400/90 font-mono flex items-center gap-2">
-              <Sparkles className="w-3 h-3" />
-              <span>{activeZoneName}</span>
+            <div className="text-xs text-amber-400/90 font-mono flex items-center gap-3">
+              <span className="flex items-center gap-1"><Sparkles className="w-3 h-3" /> {activeZoneName}</span>
+              <span className="flex items-center gap-1 text-slate-300"><Clock className="w-3 h-3 text-cyan-400" /> {currentTimeStr} ({autoMode ? (isNight ? 'Auto Night' : 'Auto Day') : (isNight ? 'Manual Night' : 'Manual Day')})</span>
             </div>
           </div>
         </div>
@@ -387,7 +538,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           <button
             type="button"
             onClick={() => {
-              const next = cameraMode === '3P' ? '1P' : '3P';
+              const next = cameraMode === '1P' ? '3P' : '1P';
               setCameraMode(next);
               stateRef.current.cameraMode = next;
               showFeedback(`Switched to ${next} camera mode`);
@@ -401,15 +552,22 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           <button
             type="button"
             onClick={() => {
-              const nextNight = !isNight;
-              setIsNight(nextNight);
-              stateRef.current.isNight = nextNight;
-              showFeedback(nextNight ? 'Switched to Night lighting' : 'Switched to Daylight');
+              if (autoMode) {
+                setAutoMode(false);
+                const nextNight = !isNight;
+                setIsNight(nextNight);
+                stateRef.current.isNight = nextNight;
+                showFeedback(nextNight ? 'Manual Mode: Night Lighting' : 'Manual Mode: Daylight');
+              } else {
+                setAutoMode(true);
+                showFeedback('Switched back to Automatic Time-based Day/Night');
+              }
             }}
+            title="Click to toggle Auto / Manual Mode"
             className="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 inline-flex items-center gap-1.5"
           >
             {isNight ? <Moon className="w-3.5 h-3.5 text-blue-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
-            <span>{isNight ? 'Night' : 'Day'}</span>
+            <span className="font-mono">{currentTimeStr} ({autoMode ? 'Auto' : (isNight ? 'Night' : 'Day')})</span>
           </button>
 
           <button
@@ -424,7 +582,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           <button
             type="button"
             onClick={() => {
-              stateRef.current.pos.set(-1240, 96, 0);
+              stateRef.current.pos.set(-1240, 0, 0);
               showFeedback('Returned to Main Entrance & Reception');
             }}
             className="px-3 py-1.5 text-xs font-semibold bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 inline-flex items-center gap-1.5"
@@ -452,13 +610,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <button onClick={() => setShowZoneMenu(false)} className="text-slate-400 hover:text-white">×</button>
           </div>
           {[
-            { name: '1. Main Entrance & Reception', pos: [-1240, 96, 0] },
-            { name: '2. Main Living Room', pos: [100, 96, 0] },
-            { name: '3. Kitchen & Dining Area', pos: [300, 96, 1060] },
-            { name: '4. Garden & Swimming Pool', pos: [1425, 96, 200] },
-            { name: '5. Bedrooms & Private Suites', pos: [-1080, 96, -1120] },
-            { name: '6. Conversation & Social Lounge', pos: [-900, 96, 1000] },
-            { name: '7. Outdoor Recreation Area', pos: [1280, 96, -1150] },
+            { name: '1. Main Entrance & Reception', pos: [-1240, 0, 0] },
+            { name: '2. Main Living Room', pos: [100, 0, 0] },
+            { name: '3. Kitchen & Dining Area', pos: [300, 0, 1060] },
+            { name: '4. Garden & Swimming Pool', pos: [1425, 0, 200] },
+            { name: '5. Bedrooms & Private Suites', pos: [-1080, 0, -1120] },
+            { name: 'Makeup & Dressing Room', pos: [-500, 0, -1450] },
+            { name: '6. Gym & Fitness Center', pos: [1280, 0, -1400] },
+            { name: '7. Outdoor Recreation Area', pos: [1280, 0, -1150] },
           ].map((zone) => (
             <button
               key={zone.name}
@@ -481,11 +640,20 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           <div className="absolute inset-0 z-20 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center pointer-events-none">
             <div className="bg-slate-900/90 border border-amber-500/50 text-amber-300 px-6 py-4 rounded-2xl shadow-2xl flex flex-col items-center gap-2 text-center pointer-events-auto cursor-pointer" onClick={() => containerRef.current?.requestPointerLock()}>
               <MousePointer className="w-6 h-6 animate-bounce text-amber-400" />
-              <div className="text-sm font-bold text-white">Click anywhere to enter 360° Free Mouse Look</div>
-              <div className="text-xs text-slate-300">Move mouse to look around in all directions · WASD to walk</div>
+              <div className="text-sm font-bold text-white">Click anywhere to explore the furnished villa</div>
+              <div className="text-xs text-slate-300">Kitchen · TV · Gym · Makeup · Lights · [E] to use appliances</div>
             </div>
           </div>
         )}
+
+        <div className="absolute inset-0 pointer-events-none md:hidden flex justify-between z-5 opacity-25">
+          <div className="w-1/2 border-r border-dashed border-white/40 flex items-center justify-center text-xs text-white font-mono">
+            [Left Touch Pad: Move]
+          </div>
+          <div className="w-1/2 flex items-center justify-center text-xs text-white font-mono">
+            [Right Touch: Look Around]
+          </div>
+        </div>
 
         <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
           {feedbackMessage && (
@@ -495,51 +663,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           )}
           <div className="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 text-amber-300 px-4 py-2 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2">
             <Footprints className="w-3.5 h-3.5" />
-            <span>WASD Move · Click 360° Mouse Look · [E] Doors · [V] 1P/3P · [L] Day/Night · [H] Entrance</span>
-          </div>
-        </div>
-
-        <div className="absolute bottom-6 left-6 md:hidden flex flex-col gap-2 bg-slate-900/60 backdrop-blur-sm p-3 rounded-2xl border border-slate-700 z-10">
-          <div className="text-[10px] text-slate-400 font-mono text-center">Mobile Movement</div>
-          <div className="grid grid-cols-3 gap-1 w-32 h-32">
-            <div />
-            <button
-              onTouchStart={() => { stateRef.current.keys.w = true; }}
-              onTouchEnd={() => { stateRef.current.keys.w = false; }}
-              onMouseDown={() => { stateRef.current.keys.w = true; }}
-              onMouseUp={() => { stateRef.current.keys.w = false; }}
-              className="bg-slate-800 active:bg-amber-600 rounded-lg flex items-center justify-center font-bold text-xs"
-            >
-              ▲
-            </button>
-            <div />
-            <button
-              onTouchStart={() => { stateRef.current.keys.a = true; }}
-              onTouchEnd={() => { stateRef.current.keys.a = false; }}
-              onMouseDown={() => { stateRef.current.keys.a = true; }}
-              onMouseUp={() => { stateRef.current.keys.a = false; }}
-              className="bg-slate-800 active:bg-amber-600 rounded-lg flex items-center justify-center font-bold text-xs"
-            >
-              ◀
-            </button>
-            <button
-              onTouchStart={() => { stateRef.current.keys.s = true; }}
-              onTouchEnd={() => { stateRef.current.keys.s = false; }}
-              onMouseDown={() => { stateRef.current.keys.s = true; }}
-              onMouseUp={() => { stateRef.current.keys.s = false; }}
-              className="bg-slate-800 active:bg-amber-600 rounded-lg flex items-center justify-center font-bold text-xs"
-            >
-              ▼
-            </button>
-            <button
-              onTouchStart={() => { stateRef.current.keys.d = true; }}
-              onTouchEnd={() => { stateRef.current.keys.d = false; }}
-              onMouseDown={() => { stateRef.current.keys.d = true; }}
-              onMouseUp={() => { stateRef.current.keys.d = false; }}
-              className="bg-slate-800 active:bg-amber-600 rounded-lg flex items-center justify-center font-bold text-xs"
-            >
-              ▶
-            </button>
+            <span>[E] Use Appliance/TV/Gym/Makeup · WASD Move · 360° Mouse Look</span>
           </div>
         </div>
 
@@ -549,7 +673,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             onClick={handleInteract}
             className="w-16 h-16 rounded-full bg-amber-500 hover:bg-amber-600 active:scale-95 text-slate-950 font-bold text-xs shadow-2xl flex items-center justify-center border-2 border-amber-300"
           >
-            INTERACT
+            USE
           </button>
         </div>
       </div>
