@@ -1,7 +1,8 @@
 name: Cloud Build — Unreal Engine 5 (Manual Self-Hosted Runner)
 
-# Manual dispatch ONLY: never consumes paid Cloud Runner compute automatically.
-# Requires a user-approved Self-Hosted Linux Runner provisioned per docs/development-roadmap-and-cloud-build.md
+# Manual dispatch only. This workflow never provisions or starts paid cloud compute.
+# A user-approved self-hosted runner and a real UE5 project are prerequisites.
+
 on:
   workflow_dispatch:
     inputs:
@@ -9,8 +10,9 @@ on:
         description: "Epic Games UE5 container tag on ghcr.io/epicgames/unreal-engine"
         type: string
         default: "dev-5.4"
+        required: true
       build_target:
-        description: "Target package to build on Linux UE5 container"
+        description: "Target package to build"
         type: choice
         options:
           - LinuxServer
@@ -40,77 +42,116 @@ jobs:
       - linux
       - x64
       - ue5
+    timeout-minutes: 360
 
     steps:
-      - name: Verify Stage 2 UE5 project descriptor exists
-        run: |
-          if [ ! -d "modules/villa-world" ]; then
-            echo "modules/villa-world/ is not yet present. Scaffold UE5 project files before invoking Cloud Build."
-            exit 1
-          fi
-
-      - name: Checkout repository (with Git LFS for Unreal assets)
+      - name: Checkout repository (including Git LFS assets)
         uses: actions/checkout@v4
         with:
           lfs: true
+          fetch-depth: 0
+
+      - name: Validate runner, Docker and UE5 project
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v docker >/dev/null || { echo "::error::Docker is not installed on the self-hosted runner."; exit 1; }
+          docker info >/dev/null || { echo "::error::Docker daemon is unavailable to the runner user."; exit 1; }
+
+          if [ ! -d "modules/villa-world" ]; then
+            echo "::error::modules/villa-world/ does not exist. Create and commit the actual Unreal Engine project before running this workflow."
+            exit 1
+          fi
+
+          mapfile -t projects < <(find modules/villa-world -maxdepth 3 -type f -name '*.uproject' -print)
+          if [ "${#projects[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one .uproject under modules/villa-world; found ${#projects[@]}."
+            printf '%s\n' "${projects[@]}"
+            exit 1
+          fi
+          printf 'UE_PROJECT_REL=%s\n' "${projects[0]}" >> "$GITHUB_ENV"
+
+          if [ -z "${{ inputs.ue_container_tag }}" ]; then
+            echo "::error::UE container tag is empty."
+            exit 1
+          fi
+          if [[ ! "${{ inputs.ue_container_tag }}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::UE container tag contains unsupported characters."
+            exit 1
+          fi
 
       - name: Authenticate to Epic Games GHCR registry
         env:
           GHCR_EPIC_USER: ${{ secrets.GHCR_EPIC_USER }}
           GHCR_EPIC_TOKEN: ${{ secrets.GHCR_EPIC_TOKEN }}
+        shell: bash
         run: |
+          set -euo pipefail
           if [ -z "$GHCR_EPIC_USER" ] || [ -z "$GHCR_EPIC_TOKEN" ]; then
-            echo "Missing GHCR_EPIC_USER or GHCR_EPIC_TOKEN GitHub Secrets (Epic-linked GitHub PAT)."
+            echo "::error::Configure GHCR_EPIC_USER and GHCR_EPIC_TOKEN after linking the GitHub account to Epic and accepting the applicable EULA."
             exit 1
           fi
-          printf '%s' "$GHCR_EPIC_TOKEN" | docker login ghcr.io -u "$GHCR_EPIC_USER" --password-stdin
+          printf '%s' "$GHCR_EPIC_TOKEN" | docker login ghcr.io --username "$GHCR_EPIC_USER" --password-stdin
 
-      - name: Run UnrealBuildTool & Unreal Automation Tool (BuildCookRun)
+      - name: Pull UE5 container image
         env:
-          UE_IMAGE: "ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}"
-          TARGET: "${{ inputs.build_target }}"
-          CONFIG: "${{ inputs.build_configuration }}"
-          UE5_DDC_PATH: "${{ vars.UE5_SHARED_DDC_DIR }}"
+          UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}
+        run: docker pull "$UE_IMAGE"
+
+      - name: Run UnrealBuildTool and Unreal Automation Tool
+        env:
+          UE_IMAGE: ghcr.io/epicgames/unreal-engine:${{ inputs.ue_container_tag }}
+          TARGET: ${{ inputs.build_target }}
+          CONFIG: ${{ inputs.build_configuration }}
+        shell: bash
         run: |
-          UPROJECT_REL="$(find modules/villa-world -maxdepth 2 -name '*.uproject' | head -n 1)"
-          if [ -z "$UPROJECT_REL" ]; then
-            echo "No .uproject file found under modules/villa-world/."
-            exit 1
-          fi
+          set -euo pipefail
+          PROJECT_PATH="/project/$UE_PROJECT_REL"
+          ARCHIVE_PATH="$RUNNER_TEMP/ue5-archive"
+          mkdir -p "$ARCHIVE_PATH"
 
-          mkdir -p "$RUNNER_TEMP/ue5-archive"
-          DDC_FLAG=""
-          if [ -n "$UE5_DDC_PATH" ]; then
-            DDC_FLAG="-ddc=InstalledDerivedDataBackendGraph"
-          fi
-
-          if [ "$TARGET" = "LinuxServer" ]; then
-            PLATFORM_ARGS="-platform=Linux -server -noclient"
-          elif [ "$TARGET" = "Android" ]; then
-            PLATFORM_ARGS="-platform=Android -cookflavor=ASTC"
-          else
-            PLATFORM_ARGS="-platform=Linux"
-          fi
+          case "$TARGET" in
+            LinuxServer)
+              PLATFORM_ARGS=(-platform=Linux -server -noclient)
+              ;;
+            Linux)
+              PLATFORM_ARGS=(-platform=Linux)
+              ;;
+            Android)
+              PLATFORM_ARGS=(-platform=Android -cookflavor=ASTC)
+              ;;
+            *)
+              echo "::error::Unsupported build target: $TARGET"
+              exit 1
+              ;;
+          esac
 
           docker run --rm \
-            -v "$GITHUB_WORKSPACE:/project" \
-            -v "$RUNNER_TEMP/ue5-archive:/archive" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/project" \
+            --mount "type=bind,source=$ARCHIVE_PATH,target=/archive" \
             "$UE_IMAGE" \
             /home/ue4/UnrealEngine/Engine/Build/BatchFiles/RunUAT.sh BuildCookRun \
-              -project="/project/$UPROJECT_REL" \
+              "-project=$PROJECT_PATH" \
               -noP4 \
+              -unattended \
               -utf8output \
-              $PLATFORM_ARGS \
-              -clientconfig="$CONFIG" \
-              -serverconfig="$CONFIG" \
+              "${PLATFORM_ARGS[@]}" \
+              "-clientconfig=$CONFIG" \
+              "-serverconfig=$CONFIG" \
               -build -cook -stage -pak -archive \
-              -archivedirectory=/archive \
-              $DDC_FLAG
+              -archivedirectory=/archive
 
-      - name: Upload UE5 packaged build artifact (external from Git)
+          test -n "$(find "$ARCHIVE_PATH" -type f -print -quit)"
+          echo "UE5 BuildCookRun completed and produced archive files."
+
+      - name: Upload UE5 packaged build artifact
         uses: actions/upload-artifact@v4
         with:
           name: ue5-${{ inputs.build_target }}-${{ inputs.build_configuration }}
           path: ${{ runner.temp }}/ue5-archive/**
           if-no-files-found: error
           retention-days: 14
+
+      - name: Log out from Epic GHCR
+        if: always()
+        run: docker logout ghcr.io || true
