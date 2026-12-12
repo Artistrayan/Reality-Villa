@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Camera, Moon, Sun, RotateCcw, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
 
@@ -548,6 +549,94 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     createInteractiveProp('Master Living Light Switch', 'Lighting', -380, 150, -200, 10, 12, 10, goldMat, 'Toggled Living Room Architectural Lights.');
     createInteractiveProp('Kitchen Appliance Power Hub', 'Lighting', -350, 150, 900, 10, 12, 10, goldMat, 'Toggled Kitchen Power Mains.');
     createInteractiveProp('Poolside Deck Light Switch', 'Lighting', 580, 150, 500, 10, 12, 10, goldMat, 'Toggled Garden & Underwater Pool Lights.');
+
+    // Licensed, real-world GLB furniture assets. Procedural furniture remains as a fallback
+    // until each remote GLB has loaded successfully. Models are CC0 assets sourced from Poly Haven.
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setCrossOrigin('anonymous');
+    const loadRealFurniture = (
+      name: string,
+      url: string,
+      position: [number, number, number],
+      rotationY = 0,
+      scale = 100
+    ) => {
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          const model = gltf.scene;
+          model.name = name;
+          model.scale.setScalar(scale);
+          model.position.set(position[0], position[1], position[2]);
+          model.rotation.y = rotationY;
+          model.traverse((node) => {
+            if (node instanceof THREE.Mesh) {
+              node.castShadow = true;
+              node.receiveShadow = true;
+              node.frustumCulled = true;
+            }
+          });
+          model.updateMatrixWorld(true);
+          const bounds = new THREE.Box3().setFromObject(model);
+          if (bounds.isEmpty() || bounds.getSize(new THREE.Vector3()).length() < 1) {
+            console.warn('[Reality Villa] Invalid GLB furniture bounds:', name);
+            return;
+          }
+          // Normalize imported glTF origin to the villa floor while preserving its authored proportions.
+          model.position.y -= bounds.min.y;
+          model.updateMatrixWorld(true);
+          villaGroup.add(model);
+          const worldBounds = new THREE.Box3().setFromObject(model);
+          propsRef.current.push({
+            name,
+            category: 'Imported CC0 Furniture',
+            pos: [position[0], model.position.y, position[2]],
+            box: worldBounds,
+            mesh: model,
+            isActivated: false,
+            actionMessage: 'Inspected imported furniture asset.'
+          });
+          showFeedback(`3D asset loaded: ${name}`);
+        },
+        undefined,
+        (error) => {
+          console.warn(`[Reality Villa] GLB could not be loaded: ${name}`, error);
+        }
+      );
+    };
+
+    // Image3D distributes these self-contained Poly Haven models under CC0 1.0.
+    // The browser preview uses the same original GLB files with embedded PBR materials.
+    loadRealFurniture(
+      'Modern Arm Chair 01 — Poly Haven',
+      'https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb',
+      [260, 0, -330],
+      Math.PI * 0.18
+    );
+    loadRealFurniture(
+      'Modern Arm Chair 01 — Social Lounge',
+      'https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb',
+      [-930, 0, 900],
+      Math.PI * 0.72
+    );
+    loadRealFurniture(
+      'Wooden Table 02 — Poly Haven',
+      'https://image3d.io/models/files/wooden-table-02/wooden-table-02.glb',
+      [250, 0, 1320],
+      Math.PI * 0.5
+    );
+    loadRealFurniture(
+      'Steel Frame Shelves 01 — Poly Haven',
+      'https://image3d.io/models/files/steel-frame-shelves-01/steel-frame-shelves-01.glb',
+      [-1540, 0, 900],
+      Math.PI * 0.5
+    );
+    loadRealFurniture(
+      'Wooden Display Shelves 01 — Poly Haven',
+      'https://image3d.io/models/files/wooden-display-shelves-01/wooden-display-shelves-01.glb',
+      [-1550, 0, -1050],
+      Math.PI
+    );
 
     // Doors
     const createDoor = (name: string, px: number, py: number, pz: number, w: number, h: number, d: number, mat: THREE.Material, isOpen: boolean) => {
