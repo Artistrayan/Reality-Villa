@@ -4,7 +4,8 @@ import './index.css';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) throw new Error('Application root element #root was not found.');
-const root = createRoot(rootElement);
+const appRoot: HTMLElement = rootElement;
+const root = createRoot(appRoot);
 
 function renderStartupError(target: HTMLElement, error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -37,7 +38,7 @@ async function bootstrap() {
     const { default: App } = await import('./App.tsx');
     root.render(<ErrorBoundary><App /></ErrorBoundary>);
   } catch (error) {
-    renderStartupError(rootElement, error);
+    renderStartupError(appRoot, error);
   }
 }
 void bootstrap();
