@@ -36,9 +36,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isArrangeMode, setIsArrangeMode] = useState(false);
   const [selectedFurnitureName, setSelectedFurnitureName] = useState<string | null>(null);
+  const [selectedDoorName, setSelectedDoorName] = useState<string | null>(null);
   const [selectedFurnitureScale, setSelectedFurnitureScale] = useState(100);
   const arrangeModeRef = useRef(false);
   const selectedPropRef = useRef<InteractivePropItem | null>(null);
+  const selectedDoorRef = useRef<{ name: string; pos: number[]; isOpen: boolean; box: THREE.Box3; mesh: THREE.Mesh } | null>(null);
   const arrangeCameraRef = useRef({ yaw: 0, pitch: 0.62, distance: 1150 });
   const joystickBaseRef = useRef<HTMLDivElement>(null);
   const joystickKnobRef = useRef<HTMLDivElement>(null);
@@ -633,50 +635,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         stateRef.current.pos.set(-1240, 0, 0);
         showFeedback('Returned to Main Entrance & Reception');
       }
-      if (e.code === 'KeyE') {
-        // Check doors
-        doorsRef.current.forEach((door) => {
-          const dist = new THREE.Vector3(door.pos[0], stateRef.current.pos.y, door.pos[2]).distanceTo(stateRef.current.pos);
-          if (dist < 350) {
-            door.isOpen = !door.isOpen;
-            door.mesh.visible = !door.isOpen;
-            if (door.isOpen) {
-              door.box.makeEmpty();
-            } else {
-              door.box.setFromObject(door.mesh);
-            }
-            showFeedback(`${door.isOpen ? 'Opened' : 'Closed'} ${door.name}`);
-          }
-        });
-
-        // Check props/appliances/switches
-        propsRef.current.forEach((prop) => {
-          const dist = new THREE.Vector3(prop.pos[0], stateRef.current.pos.y, prop.pos[2]).distanceTo(stateRef.current.pos);
-          if (dist < 320) {
-            prop.isActivated = !prop.isActivated;
-            prop.mesh.traverse((node) => {
-              if (!(node instanceof THREE.Mesh)) return;
-              const materials = Array.isArray(node.material) ? node.material : [node.material];
-              for (const material of materials) {
-                if (material instanceof THREE.MeshStandardMaterial) {
-                  if (prop.name.includes('Television')) {
-                    material.emissive.setHex(prop.isActivated ? 0x244b78 : 0x050505);
-                    material.emissiveIntensity = prop.isActivated ? 1.8 : 0.15;
-                  } else if (prop.category === 'Lighting') {
-                    material.emissive.setHex(prop.isActivated ? 0xffbd66 : 0x000000);
-                    material.emissiveIntensity = prop.isActivated ? 1.2 : 0;
-                  } else {
-                    material.emissive.setHex(prop.isActivated ? 0x6d4a20 : 0x000000);
-                    material.emissiveIntensity = prop.isActivated ? 0.32 : 0;
-                  }
-                }
-              }
-            });
-            if (prop.name.includes('Treadmill')) prop.mesh.userData.running = prop.isActivated;
-            showFeedback(`[${prop.category}] ${prop.name}: ${prop.isActivated ? 'Activated' : 'Deactivated'} · ${prop.actionMessage}`);
-          }
-        });
-      }
+      if (e.code === 'KeyE') handleInteract();
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
@@ -734,43 +693,66 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       ), camera);
     };
     const handleFurniturePointerDown = (event: PointerEvent) => {
-      if (!arrangeModeRef.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
       event.preventDefault();
-      event.stopPropagation();
+      event.stopImmediatePropagation();
       setFurnitureRay(event);
-      const intersections = furnitureRaycaster.intersectObjects(propsRef.current.map((prop) => prop.mesh), true);
+      const intersections = furnitureRaycaster.intersectObjects([
+        ...propsRef.current.map((prop) => prop.mesh),
+        ...doorsRef.current.map((door) => door.mesh),
+      ], true);
       let hitProp: InteractivePropItem | undefined;
-      let hitPoint: THREE.Vector3 | null = null;
+      let hitDoor: (typeof doorsRef.current)[number] | undefined;
       for (const hit of intersections) {
         let node: THREE.Object3D | null = hit.object;
-        while (node && !hitProp) {
+        while (node && !hitProp && !hitDoor) {
           hitProp = propsRef.current.find((prop) => prop.mesh === node);
+          hitDoor = doorsRef.current.find((door) => door.mesh === node);
           node = node.parent;
         }
-        if (hitProp) {
-          hitPoint = hit.point.clone();
-          break;
-        }
+        if (hitProp || hitDoor) break;
       }
-      if (!hitProp || !hitPoint) {
+
+      if (hitDoor) {
         selectedPropRef.current = null;
+        selectedDoorRef.current = hitDoor;
         setSelectedFurnitureName(null);
-        arrangeLookPointer = event.pointerId;
-        arrangeLookLast = { x: event.clientX, y: event.clientY };
-        try { canvas.setPointerCapture(event.pointerId); } catch { /* Optional pointer capture. */ }
-        showFeedback('Drag empty space to orbit the room. Pinch or use the wheel to zoom.');
+        setSelectedDoorName(hitDoor.name);
+        arrangeModeRef.current = false;
+        setIsArrangeMode(false);
+        showFeedback(`Selected ${hitDoor.name}`);
         return;
       }
-      selectedPropRef.current = hitProp;
-      setSelectedFurnitureName(hitProp.name);
-      setSelectedFurnitureScale(Math.round((hitProp.mesh.scale.x / (hitProp.initialScale.x || 1)) * 100));
+      if (!hitProp) {
+        selectedPropRef.current = null;
+        selectedDoorRef.current = null;
+        setSelectedFurnitureName(null);
+        setSelectedDoorName(null);
+        arrangeModeRef.current = false;
+        setIsArrangeMode(false);
+        return;
+      }
 
-      // Use a horizontal drag plane through the actual surface hit, not a fixed
-      // world-origin plane. This keeps touch dragging reliable from elevated camera angles.
-      furnitureDragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0));
+      if (selectedPropRef.current !== hitProp) {
+        selectedPropRef.current = hitProp;
+        selectedDoorRef.current = null;
+        setSelectedFurnitureName(hitProp.name);
+        setSelectedDoorName(null);
+        setSelectedFurnitureScale(Math.round((hitProp.mesh.scale.x / (hitProp.initialScale.x || 1)) * 100));
+        arrangeModeRef.current = false;
+        setIsArrangeMode(false);
+        showFeedback(`Selected ${hitProp.name}`);
+        return;
+      }
+
+      if (!arrangeModeRef.current) {
+        showFeedback(`${hitProp.name} selected. Use its object menu to move or adjust it.`);
+        return;
+      }
+
       const planePoint = new THREE.Vector3();
       if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) {
-        showFeedback('Could not start dragging here. Tap the furniture again from a lower camera angle.');
+        showFeedback('Could not start moving this object from the current view.');
         return;
       }
       furnitureDrag = {
@@ -785,7 +767,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       } catch {
         showFeedback('Touch capture unavailable. Try dragging with a steady press.');
       }
-      showFeedback(`Selected ${hitProp.name} — drag to move.`);
+      showFeedback(`Moving ${hitProp.name} — drag to reposition it.`);
     };
     const handleFurniturePointerMove = (event: PointerEvent) => {
       if (!arrangeModeRef.current) return;
@@ -1155,28 +1137,50 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
   }, []);
 
-  const handleInteract = () => {
-    doorsRef.current.forEach((door) => {
-      const dist = new THREE.Vector3(door.pos[0], stateRef.current.pos.y, door.pos[2]).distanceTo(stateRef.current.pos);
-      if (dist < 450) {
-        door.isOpen = !door.isOpen;
-        door.mesh.visible = !door.isOpen;
-        if (door.isOpen) {
-          door.box.makeEmpty();
-        } else {
-          door.box.setFromObject(door.mesh);
-        }
-        showFeedback(`${door.isOpen ? 'Opened' : 'Closed'} ${door.name}`);
-      }
-    });
+  const toggleDoor = (door: (typeof doorsRef.current)[number]) => {
+    door.isOpen = !door.isOpen;
+    door.mesh.visible = !door.isOpen;
+    if (door.isOpen) door.box.makeEmpty();
+    else door.box.setFromObject(door.mesh);
+    showFeedback(`${door.isOpen ? 'Opened' : 'Closed'} ${door.name}`);
+  };
 
-    propsRef.current.forEach((prop) => {
-      const dist = new THREE.Vector3(prop.pos[0], stateRef.current.pos.y, prop.pos[2]).distanceTo(stateRef.current.pos);
-      if (dist < 400) {
-        prop.isActivated = !prop.isActivated;
-        showFeedback(`[${prop.category}] ${prop.name}: ${prop.actionMessage}`);
-      }
-    });
+  const toggleSelectedDoor = () => {
+    if (selectedDoorRef.current) toggleDoor(selectedDoorRef.current);
+  };
+
+  const handleInteract = () => {
+    const actorPosition = stateRef.current.pos;
+    const nearestDoor = doorsRef.current
+      .map((door) => ({ door, distance: new THREE.Vector3(door.pos[0], actorPosition.y, door.pos[2]).distanceTo(actorPosition) }))
+      .filter((entry) => entry.distance < 450)
+      .sort((a, b) => a.distance - b.distance)[0];
+    const nearestProp = propsRef.current
+      .map((prop) => ({ prop, distance: new THREE.Vector3(prop.pos[0], actorPosition.y, prop.pos[2]).distanceTo(actorPosition) }))
+      .filter((entry) => entry.distance < 400)
+      .sort((a, b) => a.distance - b.distance)[0];
+    if (nearestDoor && (!nearestProp || nearestDoor.distance <= nearestProp.distance)) {
+      toggleDoor(nearestDoor.door);
+      return;
+    }
+    if (nearestProp) {
+      const prop = nearestProp.prop;
+      prop.isActivated = !prop.isActivated;
+      prop.mesh.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+          if (prop.name.toLowerCase().includes('television')) {
+            material.emissive.setHex(prop.isActivated ? 0x244b78 : 0x050505);
+            material.emissiveIntensity = prop.isActivated ? 1.8 : 0.15;
+          }
+        }
+      });
+      showFeedback(`[${prop.category}] ${prop.name}: ${prop.isActivated ? 'Activated' : 'Deactivated'} · ${prop.actionMessage}`);
+      return;
+    }
+    showFeedback('Move closer to an object to interact with it.');
   };
 
   return (
@@ -1213,26 +1217,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           >
             <Camera className="w-3.5 h-3.5" />
             <span>Cam: {cameraMode}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              const next = !isArrangeMode;
-              arrangeModeRef.current = next;
-              if (next) { arrangeCameraRef.current.yaw = stateRef.current.yaw; arrangeCameraRef.current.pitch = 0.62; arrangeCameraRef.current.distance = 1150; }
-              if (next && document.pointerLockElement) document.exitPointerLock();
-              setIsArrangeMode(next);
-              if (!next) {
-                selectedPropRef.current = null;
-                setSelectedFurnitureName(null);
-              }
-              showFeedback(next ? 'Arrange mode: tap a furniture item, then drag it to a new position.' : 'Furniture arrangement mode closed.');
-            }}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 ${isArrangeMode ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 hover:bg-slate-700 border-slate-700'}`}
-          >
-            <Move className="w-3.5 h-3.5" />
-            <span>{isArrangeMode ? 'Finish Arrange' : 'Arrange Furniture'}</span>
           </button>
 
           <button
@@ -1322,22 +1306,48 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       )}
 
       <div ref={containerRef} className="flex-1 relative cursor-crosshair touch-none overscroll-contain" style={{ touchAction: 'none' }}>
-        {isArrangeMode && (
+        {(selectedFurnitureName || selectedDoorName) && (
           <div className="absolute top-4 left-4 right-4 z-40 max-w-xl rounded-2xl border border-amber-400/50 bg-slate-950/90 p-3 shadow-2xl backdrop-blur-md" onPointerDown={(event) => event.stopPropagation()}>
             <div className="flex flex-wrap items-center gap-2">
               <div className="mr-auto min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">Furniture Arrangement</div>
-                <div className="max-w-[230px] truncate text-[11px] text-slate-300">{selectedFurnitureName || 'Select a real 3D furniture model'}</div>
+                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">Object Controls</div>
+                <div className="max-w-[230px] truncate text-[11px] text-slate-300">{selectedFurnitureName || selectedDoorName}</div>
               </div>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />−15°</button>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCw className="mr-1 inline h-3.5 w-3.5" />+15°</button>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => resizeSelectedFurniture(0.9)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size −</button>
-              <span className="min-w-10 text-center text-xs text-amber-200">{selectedFurnitureScale}%</span>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => resizeSelectedFurniture(1.1)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size +</button>
-              <button type="button" disabled={!selectedFurnitureName} onClick={resetSelectedFurnitureSize} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Reset Size</button>
-              <button type="button" onClick={resetFurnitureLayout} className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">Reset All</button>
+              {selectedDoorName && (
+                <button type="button" onClick={toggleSelectedDoor} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">{selectedDoorRef.current?.isOpen ? 'Close door' : 'Open door'}</button>
+              )}
+              {selectedFurnitureName && (
+                <>
+                  <button type="button" onClick={() => {
+                    const next = !arrangeModeRef.current;
+                    arrangeModeRef.current = next;
+                    if (next) {
+                      arrangeCameraRef.current.yaw = stateRef.current.yaw;
+                      arrangeCameraRef.current.pitch = 0.62;
+                      arrangeCameraRef.current.distance = 1150;
+                      if (document.pointerLockElement) document.exitPointerLock();
+                    }
+                    setIsArrangeMode(next);
+                    showFeedback(next ? `Move mode enabled for ${selectedFurnitureName}` : `Move mode closed for ${selectedFurnitureName}`);
+                  }} className={`rounded-lg border px-3 py-2 text-xs ${isArrangeMode ? 'border-amber-300 bg-amber-500 text-slate-950' : 'border-slate-600 bg-slate-800'}`}>{isArrangeMode ? 'Finish Move' : 'Move'}</button>
+                  <button type="button" onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />−15°</button>
+                  <button type="button" onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs"><RotateCw className="mr-1 inline h-3.5 w-3.5" />+15°</button>
+                  <button type="button" onClick={() => resizeSelectedFurniture(0.9)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Size −</button>
+                  <span className="min-w-10 text-center text-xs text-amber-200">{selectedFurnitureScale}%</span>
+                  <button type="button" onClick={() => resizeSelectedFurniture(1.1)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Size +</button>
+                  <button type="button" onClick={resetSelectedFurnitureSize} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Reset Size</button>
+                </>
+              )}
+              <button type="button" onClick={() => {
+                selectedPropRef.current = null;
+                selectedDoorRef.current = null;
+                arrangeModeRef.current = false;
+                setIsArrangeMode(false);
+                setSelectedFurnitureName(null);
+                setSelectedDoorName(null);
+              }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Close</button>
             </div>
-            <div className="mt-2 text-[10px] leading-4 text-slate-400">Drag selected furniture to move. Drag empty space to orbit the room; pinch or mouse wheel to zoom. Size −/+ adjusts scale by 10%. Changes save on this device.</div>
+            {selectedFurnitureName && <div className="mt-2 text-[10px] leading-4 text-slate-400">Each selected asset has its own controls. Enable Move, then drag the selected item. Position, rotation and size are saved in this browser.</div>}
           </div>
         )}
         {!isArrangeMode && !isPointerLocked && !isTouchDevice && (
