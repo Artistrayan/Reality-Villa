@@ -31,7 +31,8 @@
     "three": "^0.187.0",
     "vite": "^8.3.0",
     "vitest": "^5.1.2",
-    "zod": "^4.6.7"
+    "zod": "^4.6.7",
+    "@dimforge/rapier3d-compat": "^0.12.0"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",
