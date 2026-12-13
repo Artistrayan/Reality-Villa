@@ -394,6 +394,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           const model = gltf.scene;
           model.name = name;
           model.scale.setScalar(scale);
+          const baseModelScale = model.scale.clone();
           model.position.set(position[0], position[1], position[2]);
           model.rotation.y = rotationY;
           model.traverse((node) => {
@@ -439,7 +440,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             actionMessage: 'Inspected imported furniture asset.',
             initialPos: [position[0], model.position.y, position[2]],
             initialRotationY: rotationY,
-            initialScale: model.scale.clone()
+            initialScale: baseModelScale
           });
           showFeedback(`3D asset loaded: ${name}`);
         },
@@ -1242,7 +1243,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           </div>
         )}
 
-        {!isArrangeMode && <div className="absolute bottom-7 left-5 z-30 md:hidden select-none" style={{touchAction:'none'}}>
+        <div className="absolute bottom-7 left-5 z-30 md:hidden select-none" style={{touchAction:'none'}}>
           <div className="mb-2 ml-1 text-[10px] font-semibold tracking-[0.22em] uppercase text-white/75 drop-shadow">Move</div>
           <div
             ref={joystickBaseRef}
@@ -1262,7 +1263,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <div className="absolute right-2 text-white/70 text-[10px]">▶</div>
             <div ref={joystickKnobRef} className="w-[54px] h-[54px] rounded-full border border-amber-100/70 bg-gradient-to-br from-amber-300/90 to-amber-700/90 shadow-[0_5px_18px_rgba(0,0,0,.55),inset_0_2px_5px_rgba(255,255,255,.55)] pointer-events-none" />
           </div>
-        </div>}
+        </div>
         {!isArrangeMode && <div className="absolute bottom-9 right-5 z-20 md:hidden pointer-events-none">
           <div className="rounded-full border border-white/20 bg-slate-950/35 px-3 py-2 text-[10px] text-white/75 backdrop-blur-md">Swipe to look</div>
         </div>}
