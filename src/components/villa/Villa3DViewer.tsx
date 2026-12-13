@@ -125,7 +125,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const floorClearance = 1.5;
     if (candidate.min.y < -floorClearance) return false;
     if (wallBoxesRef.current.some((box) => candidate.intersectsBox(box))) return false;
-    return !propsRef.current.some((other) => other !== prop && other !== support && candidate.intersectsBox(other.box));
+    return !propsRef.current.some((other) => other !== prop && other !== support && other.supportName !== prop.name && candidate.intersectsBox(other.box));
   };
 
   const rotateSelectedFurniture = (angle: number) => {
@@ -842,6 +842,32 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       moving.mesh.updateMatrixWorld(true);
       const candidate = new THREE.Box3().setFromObject(moving.mesh);
       if (!isFurniturePlacementValid(moving, candidate, support)) {
+        moving.mesh.position.copy(previousPosition);
+        moving.mesh.updateMatrixWorld(true);
+        return;
+      }
+      const moveDelta = moving.mesh.position.clone().sub(previousPosition);
+      const supportedChildren = propsRef.current.filter((item) => item.supportName === moving.name);
+      const childSnapshots = supportedChildren.map((child) => ({ child, position: child.mesh.position.clone() }));
+      let childrenValid = true;
+      for (const entry of childSnapshots) {
+        entry.child.mesh.position.add(moveDelta);
+        entry.child.mesh.updateMatrixWorld(true);
+        const childCandidate = new THREE.Box3().setFromObject(entry.child.mesh);
+        if (!isFurniturePlacementValid(entry.child, childCandidate, moving)) {
+          childrenValid = false;
+          break;
+        }
+        entry.child.box.copy(childCandidate);
+        entry.child.pos = [entry.child.mesh.position.x, entry.child.mesh.position.y, entry.child.mesh.position.z];
+      }
+      if (!childrenValid) {
+        for (const entry of childSnapshots) {
+          entry.child.mesh.position.copy(entry.position);
+          entry.child.mesh.updateMatrixWorld(true);
+          entry.child.box.setFromObject(entry.child.mesh);
+          entry.child.pos = [entry.child.mesh.position.x, entry.child.mesh.position.y, entry.child.mesh.position.z];
+        }
         moving.mesh.position.copy(previousPosition);
         moving.mesh.updateMatrixWorld(true);
         return;
