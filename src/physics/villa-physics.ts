@@ -123,7 +123,7 @@ export class VillaPhysicsWorld {
       bodyDesc.setRotation(options.rotation);
     }
     if (options.lockRotation) {
-      bodyDesc.setEnabledRotations(false, false, false, true);
+      bodyDesc.enabledRotations(false, false, false);
     }
 
     const body = this.world.createRigidBody(bodyDesc);
