@@ -38,6 +38,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [selectedFurnitureScale, setSelectedFurnitureScale] = useState(100);
   const arrangeModeRef = useRef(false);
   const selectedPropRef = useRef<InteractivePropItem | null>(null);
+  const arrangeCameraRef = useRef({ yaw: 0, pitch: 0.62, distance: 1150 });
   const joystickBaseRef = useRef<HTMLDivElement>(null);
   const joystickKnobRef = useRef<HTMLDivElement>(null);
   const joystickPointerRef = useRef<number | null>(null);
@@ -680,7 +681,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const furnitureRaycaster = new THREE.Raycaster();
     const furnitureDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     let furnitureDrag: { pointerId: number; prop: InteractivePropItem; offset: THREE.Vector3; startPosition: THREE.Vector3; startRotation: number } | null = null;
-    const arrangeCamera = { yaw: 0, pitch: 0.62, distance: 1150 };
+    const arrangeCamera = arrangeCameraRef.current;
     let arrangeLookPointer: number | null = null;
     let arrangeLookLast = { x: 0, y: 0 };
     const arrangePointers = new Map<number, { x: number; y: number }>();
