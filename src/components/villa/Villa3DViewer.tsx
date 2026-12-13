@@ -19,6 +19,7 @@ interface InteractivePropItem {
   actionMessage: string;
   initialPos: [number, number, number];
   initialRotationY: number;
+  initialScale: THREE.Vector3;
 }
 
 export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
@@ -34,6 +35,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isArrangeMode, setIsArrangeMode] = useState(false);
   const [selectedFurnitureName, setSelectedFurnitureName] = useState<string | null>(null);
+  const [selectedFurnitureScale, setSelectedFurnitureScale] = useState(100);
   const arrangeModeRef = useRef(false);
   const selectedPropRef = useRef<InteractivePropItem | null>(null);
   const joystickBaseRef = useRef<HTMLDivElement>(null);
@@ -106,9 +108,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
   const saveFurnitureLayout = () => {
     try {
-      const layout: Record<string, { x: number; z: number; rotationY: number }> = {};
+      const layout: Record<string, { x: number; z: number; rotationY: number; scale: number }> = {};
       for (const prop of propsRef.current) {
-        layout[prop.name] = { x: prop.mesh.position.x, z: prop.mesh.position.z, rotationY: prop.mesh.rotation.y };
+        layout[prop.name] = { x: prop.mesh.position.x, z: prop.mesh.position.z, rotationY: prop.mesh.rotation.y, scale: prop.mesh.scale.x / (prop.initialScale.x || 1) };
       }
       window.localStorage.setItem(furnitureLayoutStorageKey, JSON.stringify(layout));
     } catch (error) {
@@ -144,6 +146,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     for (const prop of propsRef.current) {
       prop.mesh.position.set(...prop.initialPos);
       prop.mesh.rotation.y = prop.initialRotationY;
+      prop.mesh.scale.copy(prop.initialScale);
       prop.mesh.updateMatrixWorld(true);
       prop.box.setFromObject(prop.mesh);
       prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z];
@@ -411,12 +414,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           try {
             const savedRaw = window.localStorage.getItem(furnitureLayoutStorageKey);
             if (savedRaw) {
-              const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; z?: number; rotationY?: number }>;
+              const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; z?: number; rotationY?: number; scale?: number }>;
               const saved = savedLayout[name];
               if (saved && typeof saved.x === 'number' && Number.isFinite(saved.x) && typeof saved.z === 'number' && Number.isFinite(saved.z) && typeof saved.rotationY === 'number' && Number.isFinite(saved.rotationY)) {
                 model.position.x = saved.x;
                 model.position.z = saved.z;
                 model.rotation.y = saved.rotationY;
+                if (typeof saved.scale === 'number' && Number.isFinite(saved.scale)) model.scale.multiplyScalar(THREE.MathUtils.clamp(saved.scale, 0.35, 2.5));
               }
             }
           } catch (error) {
@@ -434,7 +438,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             isActivated: false,
             actionMessage: 'Inspected imported furniture asset.',
             initialPos: [position[0], model.position.y, position[2]],
-            initialRotationY: rotationY
+            initialRotationY: rotationY,
+            initialScale: model.scale.clone()
           });
           showFeedback(`3D asset loaded: ${name}`);
         },
@@ -674,6 +679,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const furnitureRaycaster = new THREE.Raycaster();
     const furnitureDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     let furnitureDrag: { pointerId: number; prop: InteractivePropItem; offset: THREE.Vector3; startPosition: THREE.Vector3; startRotation: number } | null = null;
+    const arrangeCamera = { yaw: 0, pitch: 0.62, distance: 1150 };
+    let arrangeLookPointer: number | null = null;
+    let arrangeLookLast = { x: 0, y: 0 };
+    const arrangePointers = new Map<number, { x: number; y: number }>();
+    let pinchDistance: number | null = null;
     const setFurnitureRay = (event: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
       furnitureRaycaster.setFromCamera(new THREE.Vector2(
@@ -703,11 +713,15 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (!hitProp || !hitPoint) {
         selectedPropRef.current = null;
         setSelectedFurnitureName(null);
-        showFeedback('Tap directly on a visible furniture model to select it.');
+        arrangeLookPointer = event.pointerId;
+        arrangeLookLast = { x: event.clientX, y: event.clientY };
+        try { canvas.setPointerCapture(event.pointerId); } catch { /* Optional pointer capture. */ }
+        showFeedback('Drag empty space to orbit the room. Pinch or use the wheel to zoom.');
         return;
       }
       selectedPropRef.current = hitProp;
       setSelectedFurnitureName(hitProp.name);
+      setSelectedFurnitureScale(Math.round((hitProp.mesh.scale.x / (hitProp.initialScale.x || 1)) * 100));
 
       // Use a horizontal drag plane through the actual surface hit, not a fixed
       // world-origin plane. This keeps touch dragging reliable from elevated camera angles.
@@ -732,7 +746,17 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       showFeedback(`Selected ${hitProp.name} — drag to move.`);
     };
     const handleFurniturePointerMove = (event: PointerEvent) => {
-      if (!arrangeModeRef.current || !furnitureDrag || furnitureDrag.pointerId !== event.pointerId) return;
+      if (!arrangeModeRef.current) return;
+      if (arrangeLookPointer === event.pointerId) {
+        event.preventDefault();
+        const dx = event.clientX - arrangeLookLast.x;
+        const dy = event.clientY - arrangeLookLast.y;
+        arrangeLookLast = { x: event.clientX, y: event.clientY };
+        arrangeCamera.yaw -= dx * 0.006;
+        arrangeCamera.pitch = THREE.MathUtils.clamp(arrangeCamera.pitch + dy * 0.004, 0.18, 1.35);
+        return;
+      }
+      if (!furnitureDrag || furnitureDrag.pointerId !== event.pointerId) return;
       event.preventDefault();
       event.stopPropagation();
       setFurnitureRay(event);
@@ -743,6 +767,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       furnitureDrag.prop.mesh.updateMatrixWorld(true);
     };
     const finishFurnitureDrag = (event: PointerEvent) => {
+      if (arrangeLookPointer === event.pointerId) {
+        arrangeLookPointer = null;
+        try { canvas.releasePointerCapture(event.pointerId); } catch { /* Optional pointer capture. */ }
+        return;
+      }
       if (!furnitureDrag || furnitureDrag.pointerId !== event.pointerId) return;
       const drag = furnitureDrag;
       furnitureDrag = null;
@@ -766,6 +795,34 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     canvas.addEventListener('pointermove', handleFurniturePointerMove, { passive: false });
     canvas.addEventListener('pointerup', finishFurnitureDrag);
     canvas.addEventListener('pointercancel', finishFurnitureDrag);
+    const handleArrangeWheel = (event: WheelEvent) => {
+      if (!arrangeModeRef.current) return;
+      event.preventDefault();
+      arrangeCamera.distance = THREE.MathUtils.clamp(arrangeCamera.distance + event.deltaY * 0.8, 420, 2600);
+    };
+    const trackArrangePointer = (event: PointerEvent) => {
+      if (!arrangeModeRef.current || event.pointerType !== 'touch') return;
+      arrangePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (arrangePointers.size === 2) {
+        const pts = [...arrangePointers.values()];
+        pinchDistance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+    };
+    const moveArrangePointer = (event: PointerEvent) => {
+      if (!arrangeModeRef.current || !arrangePointers.has(event.pointerId) || arrangePointers.size !== 2) return;
+      arrangePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const pts = [...arrangePointers.values()];
+      const nextDistance = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (pinchDistance !== null) arrangeCamera.distance = THREE.MathUtils.clamp(arrangeCamera.distance * pinchDistance / Math.max(nextDistance, 1), 420, 2600);
+      pinchDistance = nextDistance;
+      event.preventDefault();
+    };
+    const endArrangePointer = (event: PointerEvent) => { arrangePointers.delete(event.pointerId); pinchDistance = null; };
+    canvas.addEventListener('wheel', handleArrangeWheel, { passive: false });
+    canvas.addEventListener('pointerdown', trackArrangePointer);
+    canvas.addEventListener('pointermove', moveArrangePointer, { passive: false });
+    canvas.addEventListener('pointerup', endArrangePointer);
+    canvas.addEventListener('pointercancel', endArrangePointer);
     let lookPointerId: number | null = null;
     let lookLast = { x: 0, y: 0 };
 
@@ -925,7 +982,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
 
       const eyePos = st.pos.clone().add(new THREE.Vector3(0, 168, 0));
-      if (st.cameraMode === '1P') {
+      if (arrangeModeRef.current) {
+        const horizontal = arrangeCamera.distance * Math.cos(arrangeCamera.pitch);
+        camera.position.set(st.pos.x + Math.sin(arrangeCamera.yaw) * horizontal, 168 + arrangeCamera.distance * Math.sin(arrangeCamera.pitch), st.pos.z + Math.cos(arrangeCamera.yaw) * horizontal);
+        camera.lookAt(st.pos.x, 100, st.pos.z);
+      } else if (st.cameraMode === '1P') {
         camera.position.copy(eyePos);
       } else {
         const offset = new THREE.Vector3(
@@ -968,6 +1029,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       canvas.removeEventListener('pointermove', handleFurniturePointerMove);
       canvas.removeEventListener('pointerup', finishFurnitureDrag);
       canvas.removeEventListener('pointercancel', finishFurnitureDrag);
+      canvas.removeEventListener('wheel', handleArrangeWheel);
+      canvas.removeEventListener('pointerdown', trackArrangePointer);
+      canvas.removeEventListener('pointermove', moveArrangePointer);
+      canvas.removeEventListener('pointerup', endArrangePointer);
+      canvas.removeEventListener('pointercancel', endArrangePointer);
       canvas.removeEventListener('pointerdown', handlePointerDown);
       canvas.removeEventListener('pointermove', handlePointerMoveTouch);
       canvas.removeEventListener('pointerup', releaseTouchPointer);
@@ -1046,6 +1112,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             onClick={() => {
               const next = !isArrangeMode;
               arrangeModeRef.current = next;
+              if (next) { arrangeCamera.yaw = stateRef.current.yaw; arrangeCamera.pitch = 0.62; arrangeCamera.distance = 1150; }
               if (next && document.pointerLockElement) document.exitPointerLock();
               setIsArrangeMode(next);
               if (!next) {
@@ -1156,9 +1223,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
               </div>
               <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />−15°</button>
               <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCw className="mr-1 inline h-3.5 w-3.5" />+15°</button>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => { const p = selectedPropRef.current; if (!p) return; const ratio = THREE.MathUtils.clamp(p.mesh.scale.x / (p.initialScale.x || 1) * 0.9, 0.35, 2.5); p.mesh.scale.copy(p.initialScale).multiplyScalar(ratio); p.mesh.updateMatrixWorld(true); p.box.setFromObject(p.mesh); setSelectedFurnitureScale(Math.round(ratio * 100)); saveFurnitureLayout(); }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size −</button>
+              <span className="min-w-10 text-center text-xs text-amber-200">{selectedFurnitureScale}%</span>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => { const p = selectedPropRef.current; if (!p) return; const ratio = THREE.MathUtils.clamp(p.mesh.scale.x / (p.initialScale.x || 1) * 1.1, 0.35, 2.5); p.mesh.scale.copy(p.initialScale).multiplyScalar(ratio); p.mesh.updateMatrixWorld(true); p.box.setFromObject(p.mesh); setSelectedFurnitureScale(Math.round(ratio * 100)); saveFurnitureLayout(); }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size +</button>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => { const p = selectedPropRef.current; if (!p) return; p.mesh.scale.copy(p.initialScale); p.mesh.updateMatrixWorld(true); p.box.setFromObject(p.mesh); setSelectedFurnitureScale(100); saveFurnitureLayout(); }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Reset Size</button>
               <button type="button" onClick={resetFurnitureLayout} className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">Reset All</button>
             </div>
-            <div className="mt-2 text-[10px] leading-4 text-slate-400">Tap/click a furniture model to select it, then drag to move. Rotate with the buttons. Valid positions are saved automatically on this device.</div>
+            <div className="mt-2 text-[10px] leading-4 text-slate-400">Drag selected furniture to move. Drag empty space to orbit the room; pinch or mouse wheel to zoom. Size −/+ adjusts scale by 10%. Changes save on this device.</div>
           </div>
         )}
         {!isArrangeMode && !isPointerLocked && !isTouchDevice && (
