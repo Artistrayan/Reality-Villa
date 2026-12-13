@@ -146,10 +146,50 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     showFeedback(`Rotated ${prop.name}`);
   };
 
+  const resizeSelectedFurniture = (factor: number) => {
+    const prop = selectedPropRef.current;
+    if (!prop) return;
+    const previousScale = prop.mesh.scale.clone();
+    const ratio = THREE.MathUtils.clamp((prop.mesh.scale.x / (prop.initialScale.x || 1)) * factor, 0.35, 2.5);
+    prop.mesh.scale.copy(prop.initialScale).multiplyScalar(ratio);
+    prop.mesh.updateMatrixWorld(true);
+    const candidate = new THREE.Box3().setFromObject(prop.mesh);
+    const support = prop.supportName ? propsRef.current.find((item) => item.name === prop.supportName) || null : null;
+    if (!isFurniturePlacementValid(prop, candidate, support)) {
+      prop.mesh.scale.copy(previousScale);
+      prop.mesh.updateMatrixWorld(true);
+      showFeedback('Size change blocked: the new volume would intersect another object or wall.');
+      return;
+    }
+    prop.box.copy(candidate);
+    setSelectedFurnitureScale(Math.round(ratio * 100));
+    saveFurnitureLayout();
+  };
+
+  const resetSelectedFurnitureSize = () => {
+    const prop = selectedPropRef.current;
+    if (!prop) return;
+    const previousScale = prop.mesh.scale.clone();
+    prop.mesh.scale.copy(prop.initialScale);
+    prop.mesh.updateMatrixWorld(true);
+    const candidate = new THREE.Box3().setFromObject(prop.mesh);
+    const support = prop.supportName ? propsRef.current.find((item) => item.name === prop.supportName) || null : null;
+    if (!isFurniturePlacementValid(prop, candidate, support)) {
+      prop.mesh.scale.copy(previousScale);
+      prop.mesh.updateMatrixWorld(true);
+      showFeedback('Original size cannot fit here. Move the object to a larger clear area first.');
+      return;
+    }
+    prop.box.copy(candidate);
+    setSelectedFurnitureScale(100);
+    saveFurnitureLayout();
+  };
+
   const resetFurnitureLayout = () => {
     for (const prop of propsRef.current) {
       prop.mesh.position.set(...prop.initialPos);
       prop.mesh.rotation.y = prop.initialRotationY;
+      prop.supportName = null;
       prop.mesh.scale.copy(prop.initialScale);
       prop.mesh.updateMatrixWorld(true);
       prop.box.setFromObject(prop.mesh);
@@ -1271,10 +1311,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
               </div>
               <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />−15°</button>
               <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCw className="mr-1 inline h-3.5 w-3.5" />+15°</button>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => { const p = selectedPropRef.current; if (!p) return; const ratio = THREE.MathUtils.clamp(p.mesh.scale.x / (p.initialScale.x || 1) * 0.9, 0.35, 2.5); p.mesh.scale.copy(p.initialScale).multiplyScalar(ratio); p.mesh.updateMatrixWorld(true); p.box.setFromObject(p.mesh); setSelectedFurnitureScale(Math.round(ratio * 100)); saveFurnitureLayout(); }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size −</button>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => resizeSelectedFurniture(0.9)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size −</button>
               <span className="min-w-10 text-center text-xs text-amber-200">{selectedFurnitureScale}%</span>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => { const p = selectedPropRef.current; if (!p) return; const ratio = THREE.MathUtils.clamp(p.mesh.scale.x / (p.initialScale.x || 1) * 1.1, 0.35, 2.5); p.mesh.scale.copy(p.initialScale).multiplyScalar(ratio); p.mesh.updateMatrixWorld(true); p.box.setFromObject(p.mesh); setSelectedFurnitureScale(Math.round(ratio * 100)); saveFurnitureLayout(); }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size +</button>
-              <button type="button" disabled={!selectedFurnitureName} onClick={() => { const p = selectedPropRef.current; if (!p) return; p.mesh.scale.copy(p.initialScale); p.mesh.updateMatrixWorld(true); p.box.setFromObject(p.mesh); setSelectedFurnitureScale(100); saveFurnitureLayout(); }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Reset Size</button>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => resizeSelectedFurniture(1.1)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Size +</button>
+              <button type="button" disabled={!selectedFurnitureName} onClick={resetSelectedFurnitureSize} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40">Reset Size</button>
               <button type="button" onClick={resetFurnitureLayout} className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">Reset All</button>
             </div>
             <div className="mt-2 text-[10px] leading-4 text-slate-400">Drag selected furniture to move. Drag empty space to orbit the room; pinch or mouse wheel to zoom. Size −/+ adjusts scale by 10%. Changes save on this device.</div>
