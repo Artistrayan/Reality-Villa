@@ -110,7 +110,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
   const saveFurnitureLayout = () => {
     try {
-      const layout: Record<string, { x: number; z: number; rotationY: number; scale: number }> = {};
+      const layout: Record<string, { x: number; y: number; z: number; rotationY: number; scale: number; supportName: string | null }> = {};
       for (const prop of propsRef.current) {
         layout[prop.name] = { x: prop.mesh.position.x, z: prop.mesh.position.z, y: prop.mesh.position.y, rotationY: prop.mesh.rotation.y, scale: prop.mesh.scale.x / (prop.initialScale.x || 1), supportName: prop.supportName };
       }
