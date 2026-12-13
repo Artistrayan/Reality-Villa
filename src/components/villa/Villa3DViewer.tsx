@@ -560,6 +560,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     createDoor('Pool Terrace Glass Sliders', 588, 130, 0, 16, 260, 440, glassMat, true);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (arrangeModeRef.current && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+        return;
+      }
       const k = stateRef.current.keys;
       if (e.code === 'KeyW' || e.code === 'ArrowUp') k.w = true;
       if (e.code === 'KeyS' || e.code === 'ArrowDown') k.s = true;
@@ -1024,6 +1028,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             onClick={() => {
               const next = !isArrangeMode;
               arrangeModeRef.current = next;
+              if (next && document.pointerLockElement) document.exitPointerLock();
               setIsArrangeMode(next);
               if (!next) {
                 selectedPropRef.current = null;
