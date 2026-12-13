@@ -1114,7 +1114,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             onClick={() => {
               const next = !isArrangeMode;
               arrangeModeRef.current = next;
-              if (next) { arrangeCamera.yaw = stateRef.current.yaw; arrangeCamera.pitch = 0.62; arrangeCamera.distance = 1150; }
+              if (next) { arrangeCameraRef.current.yaw = stateRef.current.yaw; arrangeCameraRef.current.pitch = 0.62; arrangeCameraRef.current.distance = 1150; }
               if (next && document.pointerLockElement) document.exitPointerLock();
               setIsArrangeMode(next);
               if (!next) {
