@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Camera, Moon, Sun, RotateCcw, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
+import { Camera, Moon, Sun, RotateCcw, RotateCw, Move, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
 
 interface Villa3DViewerProps {
@@ -17,6 +17,8 @@ interface InteractivePropItem {
   mesh: THREE.Object3D;
   isActivated: boolean;
   actionMessage: string;
+  initialPos: [number, number, number];
+  initialRotationY: number;
 }
 
 export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
@@ -30,6 +32,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [showZoneMenu, setShowZoneMenu] = useState(false);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [isArrangeMode, setIsArrangeMode] = useState(false);
+  const [selectedFurnitureName, setSelectedFurnitureName] = useState<string | null>(null);
+  const arrangeModeRef = useRef(false);
+  const selectedPropRef = useRef<InteractivePropItem | null>(null);
   const joystickBaseRef = useRef<HTMLDivElement>(null);
   const joystickKnobRef = useRef<HTMLDivElement>(null);
   const joystickPointerRef = useRef<number | null>(null);
@@ -96,6 +102,62 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const propsRef = useRef<InteractivePropItem[]>([]);
   const wallBoxesRef = useRef<THREE.Box3[]>([]);
   const feedbackTimerRef = useRef<number | null>(null);
+  const furnitureLayoutStorageKey = 'reality-villa-furniture-layout-v1';
+
+  const saveFurnitureLayout = () => {
+    try {
+      const layout = Object.fromEntries(propsRef.current.map((prop) => [prop.name, {
+        x: prop.mesh.position.x,
+        z: prop.mesh.position.z,
+        rotationY: prop.mesh.rotation.y
+      }]));
+      window.localStorage.setItem(furnitureLayoutStorageKey, JSON.stringify(layout));
+    } catch (error) {
+      console.warn('[Reality Villa] Furniture layout could not be saved:', error);
+      showFeedback('Could not save furniture layout in this browser.');
+    }
+  };
+
+  const isFurniturePlacementValid = (prop: InteractivePropItem, candidate: THREE.Box3) => {
+    if (wallBoxesRef.current.some((box) => candidate.intersectsBox(box))) return false;
+    return !propsRef.current.some((other) => other !== prop && candidate.intersectsBox(other.box));
+  };
+
+  const rotateSelectedFurniture = (angle: number) => {
+    const prop = selectedPropRef.current;
+    if (!prop) return;
+    const previousRotation = prop.mesh.rotation.y;
+    prop.mesh.rotation.y += angle;
+    prop.mesh.updateMatrixWorld(true);
+    const candidate = new THREE.Box3().setFromObject(prop.mesh);
+    if (!isFurniturePlacementValid(prop, candidate)) {
+      prop.mesh.rotation.y = previousRotation;
+      prop.mesh.updateMatrixWorld(true);
+      showFeedback('Rotation blocked: the furniture would overlap another object or wall.');
+      return;
+    }
+    prop.box.copy(candidate);
+    saveFurnitureLayout();
+    showFeedback(`Rotated ${prop.name}`);
+  };
+
+  const resetFurnitureLayout = () => {
+    for (const prop of propsRef.current) {
+      prop.mesh.position.set(...prop.initialPos);
+      prop.mesh.rotation.y = prop.initialRotationY;
+      prop.mesh.updateMatrixWorld(true);
+      prop.box.setFromObject(prop.mesh);
+      prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z];
+    }
+    selectedPropRef.current = null;
+    setSelectedFurnitureName(null);
+    try {
+      window.localStorage.removeItem(furnitureLayoutStorageKey);
+    } catch (error) {
+      console.warn('[Reality Villa] Could not clear saved furniture layout:', error);
+    }
+    showFeedback('All furniture returned to its original placement.');
+  };
 
   const showFeedback = useCallback((msg: string) => {
     setFeedbackMessage(msg);
@@ -347,17 +409,33 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           }
           // Normalize imported glTF origin to the villa floor while preserving its authored proportions.
           model.position.y -= bounds.min.y;
+          try {
+            const savedRaw = window.localStorage.getItem(furnitureLayoutStorageKey);
+            if (savedRaw) {
+              const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; z?: number; rotationY?: number }>;
+              const saved = savedLayout[name];
+              if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z) && Number.isFinite(saved.rotationY)) {
+                model.position.x = saved.x as number;
+                model.position.z = saved.z as number;
+                model.rotation.y = saved.rotationY as number;
+              }
+            }
+          } catch (error) {
+            console.warn('[Reality Villa] Saved furniture layout is invalid; using default placement.', error);
+          }
           model.updateMatrixWorld(true);
           villaGroup.add(model);
           const worldBounds = new THREE.Box3().setFromObject(model);
           propsRef.current.push({
             name,
             category: 'Imported CC0 Furniture',
-            pos: [position[0], model.position.y, position[2]],
+            pos: [model.position.x, model.position.y, model.position.z],
             box: worldBounds,
             mesh: model,
             isActivated: false,
-            actionMessage: 'Inspected imported furniture asset.'
+            actionMessage: 'Inspected imported furniture asset.',
+            initialPos: [position[0], model.position.y, position[2]],
+            initialRotationY: rotationY
           });
           showFeedback(`3D asset loaded: ${name}`);
         },
@@ -571,7 +649,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
 
     const handleCanvasClick = () => {
-      if (touchCapable) return;
+      if (touchCapable || arrangeModeRef.current) return;
       if (document.pointerLockElement !== container) {
         void container.requestPointerLock().catch(() => {
           showFeedback('Mouse capture unavailable. Use click-and-drag to look around.');
@@ -590,11 +668,88 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     // Android multi-touch controls. One pointer on the left half moves;
     // one pointer on the right half rotates the camera. Pinch gestures are disabled on this canvas.
     const canvas = renderer.domElement;
+    const furnitureRaycaster = new THREE.Raycaster();
+    const furnitureDragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let furnitureDrag: { pointerId: number; prop: InteractivePropItem; offset: THREE.Vector3; startPosition: THREE.Vector3; startRotation: number } | null = null;
+    const setFurnitureRay = (event: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      furnitureRaycaster.setFromCamera(new THREE.Vector2(
+        ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1
+      ), camera);
+    };
+    const handleFurniturePointerDown = (event: PointerEvent) => {
+      if (!arrangeModeRef.current || (event.pointerType === 'mouse' && event.button !== 0)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setFurnitureRay(event);
+      const intersections = furnitureRaycaster.intersectObjects(propsRef.current.map((prop) => prop.mesh), true);
+      let hitProp: InteractivePropItem | undefined;
+      for (const hit of intersections) {
+        let node: THREE.Object3D | null = hit.object;
+        while (node && !hitProp) {
+          hitProp = propsRef.current.find((prop) => prop.mesh === node);
+          node = node.parent;
+        }
+        if (hitProp) break;
+      }
+      if (!hitProp) {
+        selectedPropRef.current = null;
+        setSelectedFurnitureName(null);
+        return;
+      }
+      selectedPropRef.current = hitProp;
+      setSelectedFurnitureName(hitProp.name);
+      const floorPoint = new THREE.Vector3();
+      if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, floorPoint)) return;
+      furnitureDrag = {
+        pointerId: event.pointerId,
+        prop: hitProp,
+        offset: new THREE.Vector3(hitProp.mesh.position.x - floorPoint.x, 0, hitProp.mesh.position.z - floorPoint.z),
+        startPosition: hitProp.mesh.position.clone(),
+        startRotation: hitProp.mesh.rotation.y
+      };
+      try { canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional. */ }
+    };
+    const handleFurniturePointerMove = (event: PointerEvent) => {
+      if (!arrangeModeRef.current || !furnitureDrag || furnitureDrag.pointerId !== event.pointerId) return;
+      event.preventDefault();
+      setFurnitureRay(event);
+      const floorPoint = new THREE.Vector3();
+      if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, floorPoint)) return;
+      furnitureDrag.prop.mesh.position.x = floorPoint.x + furnitureDrag.offset.x;
+      furnitureDrag.prop.mesh.position.z = floorPoint.z + furnitureDrag.offset.z;
+      furnitureDrag.prop.mesh.updateMatrixWorld(true);
+    };
+    const finishFurnitureDrag = (event: PointerEvent) => {
+      if (!furnitureDrag || furnitureDrag.pointerId !== event.pointerId) return;
+      const drag = furnitureDrag;
+      furnitureDrag = null;
+      drag.prop.mesh.updateMatrixWorld(true);
+      const candidate = new THREE.Box3().setFromObject(drag.prop.mesh);
+      if (!isFurniturePlacementValid(drag.prop, candidate)) {
+        drag.prop.mesh.position.copy(drag.startPosition);
+        drag.prop.mesh.rotation.y = drag.startRotation;
+        drag.prop.mesh.updateMatrixWorld(true);
+        drag.prop.box.setFromObject(drag.prop.mesh);
+        showFeedback('Placement blocked: choose a clear floor area away from walls and other furniture.');
+      } else {
+        drag.prop.box.copy(candidate);
+        drag.prop.pos = [drag.prop.mesh.position.x, drag.prop.mesh.position.y, drag.prop.mesh.position.z];
+        saveFurnitureLayout();
+        showFeedback(`Saved new position for ${drag.prop.name}`);
+      }
+      try { canvas.releasePointerCapture(event.pointerId); } catch { /* Capture may already be released. */ }
+    };
+    canvas.addEventListener('pointerdown', handleFurniturePointerDown, { passive: false });
+    canvas.addEventListener('pointermove', handleFurniturePointerMove, { passive: false });
+    canvas.addEventListener('pointerup', finishFurnitureDrag);
+    canvas.addEventListener('pointercancel', finishFurnitureDrag);
     let lookPointerId: number | null = null;
     let lookLast = { x: 0, y: 0 };
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') return;
+      if (event.pointerType !== 'touch' || arrangeModeRef.current) return;
       event.preventDefault();
       setIsTouchDevice(true);
       const rect = canvas.getBoundingClientRect();
@@ -615,7 +770,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
 
     const handlePointerMoveTouch = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') return;
+      if (event.pointerType !== 'touch' || arrangeModeRef.current) return;
       if (event.pointerId !== lookPointerId) return;
       event.preventDefault();
 
@@ -788,6 +943,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       window.removeEventListener('resize', handleResize);
       container.removeEventListener('click', handleCanvasClick);
+      canvas.removeEventListener('pointerdown', handleFurniturePointerDown);
+      canvas.removeEventListener('pointermove', handleFurniturePointerMove);
+      canvas.removeEventListener('pointerup', finishFurnitureDrag);
+      canvas.removeEventListener('pointercancel', finishFurnitureDrag);
       canvas.removeEventListener('pointerdown', handlePointerDown);
       canvas.removeEventListener('pointermove', handlePointerMoveTouch);
       canvas.removeEventListener('pointerup', releaseTouchPointer);
@@ -859,6 +1018,24 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           >
             <Camera className="w-3.5 h-3.5" />
             <span>Cam: {cameraMode}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isArrangeMode;
+              arrangeModeRef.current = next;
+              setIsArrangeMode(next);
+              if (!next) {
+                selectedPropRef.current = null;
+                setSelectedFurnitureName(null);
+              }
+              showFeedback(next ? 'Arrange mode: tap a furniture item, then drag it to a new position.' : 'Furniture arrangement mode closed.');
+            }}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border inline-flex items-center gap-1.5 ${isArrangeMode ? 'bg-amber-500 text-slate-950 border-amber-300' : 'bg-slate-800 hover:bg-slate-700 border-slate-700'}`}
+          >
+            <Move className="w-3.5 h-3.5" />
+            <span>{isArrangeMode ? 'Finish Arrange' : 'Arrange Furniture'}</span>
           </button>
 
           <button
@@ -948,7 +1125,21 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       )}
 
       <div ref={containerRef} className="flex-1 relative cursor-crosshair touch-none overscroll-contain" style={{ touchAction: 'none' }}>
-        {!isPointerLocked && !isTouchDevice && (
+        {isArrangeMode && (
+          <div className="absolute top-4 left-4 right-4 z-40 max-w-xl rounded-2xl border border-amber-400/50 bg-slate-950/90 p-3 shadow-2xl backdrop-blur-md" onPointerDown={(event) => event.stopPropagation()}>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="mr-auto min-w-0">
+                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">Furniture Arrangement</div>
+                <div className="max-w-[230px] truncate text-[11px] text-slate-300">{selectedFurnitureName || 'Select a real 3D furniture model'}</div>
+              </div>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />−15°</button>
+              <button type="button" disabled={!selectedFurnitureName} onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs disabled:opacity-40"><RotateCw className="mr-1 inline h-3.5 w-3.5" />+15°</button>
+              <button type="button" onClick={resetFurnitureLayout} className="rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-2 text-xs text-amber-200">Reset All</button>
+            </div>
+            <div className="mt-2 text-[10px] leading-4 text-slate-400">Tap/click a furniture model to select it, then drag to move. Rotate with the buttons. Valid positions are saved automatically on this device.</div>
+          </div>
+        )}
+        {!isArrangeMode && !isPointerLocked && !isTouchDevice && (
           <div className="absolute inset-0 z-20 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center pointer-events-none">
             <div className="bg-slate-900/90 border border-amber-500/50 text-amber-300 px-6 py-4 rounded-2xl shadow-2xl flex flex-col items-center gap-2 text-center pointer-events-auto cursor-pointer" onClick={() => containerRef.current?.requestPointerLock()}>
               <MousePointer className="w-6 h-6 animate-bounce text-amber-400" />
@@ -958,7 +1149,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           </div>
         )}
 
-        <div className="absolute bottom-7 left-5 z-30 md:hidden select-none" style={{touchAction:'none'}}>
+        {!isArrangeMode && <div className="absolute bottom-7 left-5 z-30 md:hidden select-none" style={{touchAction:'none'}}>
           <div className="mb-2 ml-1 text-[10px] font-semibold tracking-[0.22em] uppercase text-white/75 drop-shadow">Move</div>
           <div
             ref={joystickBaseRef}
@@ -979,11 +1170,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <div ref={joystickKnobRef} className="w-[54px] h-[54px] rounded-full border border-amber-100/70 bg-gradient-to-br from-amber-300/90 to-amber-700/90 shadow-[0_5px_18px_rgba(0,0,0,.55),inset_0_2px_5px_rgba(255,255,255,.55)] pointer-events-none" />
           </div>
         </div>
-        <div className="absolute bottom-9 right-5 z-20 md:hidden pointer-events-none">
+        {!isArrangeMode && <div className="absolute bottom-9 right-5 z-20 md:hidden pointer-events-none">
           <div className="rounded-full border border-white/20 bg-slate-950/35 px-3 py-2 text-[10px] text-white/75 backdrop-blur-md">Swipe to look</div>
         </div>
 
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
+        {!isArrangeMode && <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
           {feedbackMessage && (
             <div className="bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 px-4 py-2 rounded-xl text-xs font-mono shadow-xl">
               {feedbackMessage}
@@ -995,7 +1186,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           </div>
         </div>
 
-        <div className="absolute bottom-6 right-6 md:hidden flex flex-col gap-2 z-10">
+        {!isArrangeMode && <div className="absolute bottom-6 right-6 md:hidden flex flex-col gap-2 z-10">
           <button
             type="button"
             onClick={handleInteract}
@@ -1003,7 +1194,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           >
             USE
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );
