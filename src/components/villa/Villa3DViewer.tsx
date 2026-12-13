@@ -519,12 +519,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       Math.PI * 0.5
     );
     loadRealFurniture(
-      'Steel Frame Shelves 01 — Poly Haven',
-      'https://image3d.io/models/files/steel-frame-shelves-01/steel-frame-shelves-01.glb',
-      [-1540, 0, 900],
-      Math.PI * 0.5
-    );
-    loadRealFurniture(
       'Wooden Display Shelves 01 — Poly Haven',
       'https://image3d.io/models/files/wooden-display-shelves-01/wooden-display-shelves-01.glb',
       [-1550, 0, -1050],
