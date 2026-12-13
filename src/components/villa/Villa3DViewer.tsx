@@ -106,11 +106,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
   const saveFurnitureLayout = () => {
     try {
-      const layout = Object.fromEntries(propsRef.current.map((prop) => [prop.name, {
-        x: prop.mesh.position.x,
-        z: prop.mesh.position.z,
-        rotationY: prop.mesh.rotation.y
-      }]));
+      const layout: Record<string, { x: number; z: number; rotationY: number }> = {};
+      for (const prop of propsRef.current) {
+        layout[prop.name] = { x: prop.mesh.position.x, z: prop.mesh.position.z, rotationY: prop.mesh.rotation.y };
+      }
       window.localStorage.setItem(furnitureLayoutStorageKey, JSON.stringify(layout));
     } catch (error) {
       console.warn('[Reality Villa] Furniture layout could not be saved:', error);
@@ -414,10 +413,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             if (savedRaw) {
               const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; z?: number; rotationY?: number }>;
               const saved = savedLayout[name];
-              if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z) && Number.isFinite(saved.rotationY)) {
-                model.position.x = saved.x as number;
-                model.position.z = saved.z as number;
-                model.rotation.y = saved.rotationY as number;
+              if (saved && typeof saved.x === 'number' && Number.isFinite(saved.x) && typeof saved.z === 'number' && Number.isFinite(saved.z) && typeof saved.rotationY === 'number' && Number.isFinite(saved.rotationY)) {
+                model.position.x = saved.x;
+                model.position.z = saved.z;
+                model.rotation.y = saved.rotationY;
               }
             }
           } catch (error) {
@@ -1169,10 +1168,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <div className="absolute right-2 text-white/70 text-[10px]">▶</div>
             <div ref={joystickKnobRef} className="w-[54px] h-[54px] rounded-full border border-amber-100/70 bg-gradient-to-br from-amber-300/90 to-amber-700/90 shadow-[0_5px_18px_rgba(0,0,0,.55),inset_0_2px_5px_rgba(255,255,255,.55)] pointer-events-none" />
           </div>
-        </div>
+        </div>}
         {!isArrangeMode && <div className="absolute bottom-9 right-5 z-20 md:hidden pointer-events-none">
           <div className="rounded-full border border-white/20 bg-slate-950/35 px-3 py-2 text-[10px] text-white/75 backdrop-blur-md">Swipe to look</div>
-        </div>
+        </div>}
 
         {!isArrangeMode && <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
           {feedbackMessage && (
@@ -1184,7 +1183,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <Footprints className="w-3.5 h-3.5" />
             <span>{isTouchDevice ? 'Joystick: forward · back · left · right  |  Swipe right side: look  |  USE: interact' : '[E] Interact · WASD Move · Mouse Look · Shift Run · V Camera'}</span>
           </div>
-        </div>
+        </div>}
 
         {!isArrangeMode && <div className="absolute bottom-6 right-6 md:hidden flex flex-col gap-2 z-10">
           <button
