@@ -172,8 +172,10 @@ export function applyVillaWorldCommand(
 
 export interface VillaWorldRepository {
   loadVilla(villaId: string): Promise<VillaWorldEntity[]>;
-  saveEntity(entity: VillaWorldEntity, expectedRevision: number | null): Promise<void>;
-  appendEvent(event: VillaWorldEvent): Promise<void>;
+  commitTransition(
+    entities: Array<{ entity: VillaWorldEntity; expectedRevision: number | null }>,
+    event: VillaWorldEvent,
+  ): Promise<void>;
 }
 
 export class IndexedDbVillaWorldRepository implements VillaWorldRepository {
@@ -210,36 +212,37 @@ export class IndexedDbVillaWorldRepository implements VillaWorldRepository {
     });
   }
 
-  async saveEntity(entity: VillaWorldEntity, expectedRevision: number | null): Promise<void> {
+  async commitTransition(
+    entities: Array<{ entity: VillaWorldEntity; expectedRevision: number | null }>,
+    event: VillaWorldEvent,
+  ): Promise<void> {
     const db = await this.databasePromise;
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('entities', 'readwrite');
+      const tx = db.transaction(['entities', 'events'], 'readwrite');
       const store = tx.objectStore('entities');
-      const request = store.get([entity.villaId, entity.id]);
-      request.onsuccess = () => {
-        const existing = request.result as VillaWorldEntity | undefined;
-        if (expectedRevision === null ? Boolean(existing) : existing?.revision !== expectedRevision) {
-          tx.abort();
-          reject(new VillaWorldStateError('Persistent entity revision conflict.', 'REVISION_CONFLICT'));
-          return;
-        }
-        store.put(clone(entity));
-      };
-      request.onerror = () => reject(request.error ?? new Error('Unable to read entity before save.'));
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Unable to persist villa entity.'));
-      tx.onabort = () => reject(tx.error ?? new Error('Villa entity save was aborted.'));
-    });
-  }
-
-  async appendEvent(event: VillaWorldEvent): Promise<void> {
-    const db = await this.databasePromise;
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction('events', 'readwrite');
+      let abortedForConflict = false;
+      for (const item of entities) {
+        const request = store.get([item.entity.villaId, item.entity.id]);
+        request.onsuccess = () => {
+          const existing = request.result as VillaWorldEntity | undefined;
+          const matches = item.expectedRevision === null
+            ? !existing
+            : existing?.revision === item.expectedRevision;
+          if (!matches) {
+            abortedForConflict = true;
+            tx.abort();
+            return;
+          }
+          store.put(clone(item.entity));
+        };
+        request.onerror = () => tx.abort();
+      }
       tx.objectStore('events').add(clone(event));
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error('Unable to persist villa interaction event.'));
-      tx.onabort = () => reject(tx.error ?? new Error('Villa interaction event save was aborted.'));
+      tx.onerror = () => reject(tx.error ?? new Error('Unable to commit villa world transition.'));
+      tx.onabort = () => reject(abortedForConflict
+        ? new VillaWorldStateError('Persistent entity revision conflict.', 'REVISION_CONFLICT')
+        : tx.error ?? new Error('Villa world transition was aborted.'));
     });
   }
 
