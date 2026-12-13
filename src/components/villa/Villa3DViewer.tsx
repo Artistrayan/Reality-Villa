@@ -688,40 +688,58 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       setFurnitureRay(event);
       const intersections = furnitureRaycaster.intersectObjects(propsRef.current.map((prop) => prop.mesh), true);
       let hitProp: InteractivePropItem | undefined;
+      let hitPoint: THREE.Vector3 | null = null;
       for (const hit of intersections) {
         let node: THREE.Object3D | null = hit.object;
         while (node && !hitProp) {
           hitProp = propsRef.current.find((prop) => prop.mesh === node);
           node = node.parent;
         }
-        if (hitProp) break;
+        if (hitProp) {
+          hitPoint = hit.point.clone();
+          break;
+        }
       }
-      if (!hitProp) {
+      if (!hitProp || !hitPoint) {
         selectedPropRef.current = null;
         setSelectedFurnitureName(null);
+        showFeedback('Tap directly on a visible furniture model to select it.');
         return;
       }
       selectedPropRef.current = hitProp;
       setSelectedFurnitureName(hitProp.name);
-      const floorPoint = new THREE.Vector3();
-      if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, floorPoint)) return;
+
+      // Use a horizontal drag plane through the actual surface hit, not a fixed
+      // world-origin plane. This keeps touch dragging reliable from elevated camera angles.
+      furnitureDragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), hitPoint);
+      const planePoint = new THREE.Vector3();
+      if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) {
+        showFeedback('Could not start dragging here. Tap the furniture again from a lower camera angle.');
+        return;
+      }
       furnitureDrag = {
         pointerId: event.pointerId,
         prop: hitProp,
-        offset: new THREE.Vector3(hitProp.mesh.position.x - floorPoint.x, 0, hitProp.mesh.position.z - floorPoint.z),
+        offset: new THREE.Vector3(hitProp.mesh.position.x - planePoint.x, 0, hitProp.mesh.position.z - planePoint.z),
         startPosition: hitProp.mesh.position.clone(),
         startRotation: hitProp.mesh.rotation.y
       };
-      try { canvas.setPointerCapture(event.pointerId); } catch { /* Pointer capture is optional. */ }
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        showFeedback('Touch capture unavailable. Try dragging with a steady press.');
+      }
+      showFeedback(`Selected ${hitProp.name} — drag to move.`);
     };
     const handleFurniturePointerMove = (event: PointerEvent) => {
       if (!arrangeModeRef.current || !furnitureDrag || furnitureDrag.pointerId !== event.pointerId) return;
       event.preventDefault();
+      event.stopPropagation();
       setFurnitureRay(event);
-      const floorPoint = new THREE.Vector3();
-      if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, floorPoint)) return;
-      furnitureDrag.prop.mesh.position.x = floorPoint.x + furnitureDrag.offset.x;
-      furnitureDrag.prop.mesh.position.z = floorPoint.z + furnitureDrag.offset.z;
+      const planePoint = new THREE.Vector3();
+      if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) return;
+      furnitureDrag.prop.mesh.position.x = planePoint.x + furnitureDrag.offset.x;
+      furnitureDrag.prop.mesh.position.z = planePoint.z + furnitureDrag.offset.z;
       furnitureDrag.prop.mesh.updateMatrixWorld(true);
     };
     const finishFurnitureDrag = (event: PointerEvent) => {
