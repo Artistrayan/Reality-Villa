@@ -86,7 +86,7 @@ export function applyVillaWorldCommand(
   switch (command.type) {
     case 'toggle-switch': {
       if (current.kind !== 'light-switch') throw new VillaWorldStateError('Only a light switch can toggle a lighting circuit.', 'INVALID_STATE');
-      const switchState = next.state as LightSwitchState;
+      const switchState = next.state as unknown as LightSwitchState;
       if (!switchState.circuitId || !Array.isArray(switchState.linkedLightIds)) {
         throw new VillaWorldStateError('Switch circuit configuration is incomplete.', 'INVALID_STATE');
       }
@@ -95,7 +95,7 @@ export function applyVillaWorldCommand(
         const light = entities.get(lightId);
         if (!light || light.kind !== 'light') throw new VillaWorldStateError(`Linked light "${lightId}" is missing or invalid.`, 'INVALID_STATE');
         const lightNext = clone(light);
-        (lightNext.state as LightState).isOn = switchState.isOn;
+        (lightNext.state as unknown as LightState).isOn = switchState.isOn;
         lightNext.revision += 1;
         lightNext.updatedAt = now;
         changed.push(lightNext);
@@ -110,9 +110,9 @@ export function applyVillaWorldCommand(
       if (!remote || remote.kind !== 'remote' || remote.holderActorId !== command.actorId) {
         throw new VillaWorldStateError('The actor must be holding the paired remote.', 'NOT_AUTHORIZED');
       }
-      const remoteState = remote.state as RemoteState;
+      const remoteState = remote.state as unknown as RemoteState;
       if (remoteState.pairedTelevisionId !== current.id) throw new VillaWorldStateError('This remote is not paired with the television.', 'NOT_AUTHORIZED');
-      const tv = next.state as TelevisionState;
+      const tv = next.state as unknown as TelevisionState;
       if (command.type === 'set-television-power') tv.isOn = command.isOn;
       if (command.type === 'set-television-channel') {
         if (!tv.isOn || !Number.isInteger(command.channel) || command.channel < 1 || command.channel > 999) {
