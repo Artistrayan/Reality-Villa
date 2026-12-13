@@ -20,6 +20,7 @@ interface InteractivePropItem {
   initialPos: [number, number, number];
   initialRotationY: number;
   initialScale: THREE.Vector3;
+  supportName: string | null;
 }
 
 export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
@@ -111,7 +112,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     try {
       const layout: Record<string, { x: number; z: number; rotationY: number; scale: number }> = {};
       for (const prop of propsRef.current) {
-        layout[prop.name] = { x: prop.mesh.position.x, z: prop.mesh.position.z, rotationY: prop.mesh.rotation.y, scale: prop.mesh.scale.x / (prop.initialScale.x || 1) };
+        layout[prop.name] = { x: prop.mesh.position.x, z: prop.mesh.position.z, y: prop.mesh.position.y, rotationY: prop.mesh.rotation.y, scale: prop.mesh.scale.x / (prop.initialScale.x || 1), supportName: prop.supportName };
       }
       window.localStorage.setItem(furnitureLayoutStorageKey, JSON.stringify(layout));
     } catch (error) {
@@ -120,9 +121,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     }
   };
 
-  const isFurniturePlacementValid = (prop: InteractivePropItem, candidate: THREE.Box3) => {
+  const isFurniturePlacementValid = (prop: InteractivePropItem, candidate: THREE.Box3, support: InteractivePropItem | null = null) => {
+    const floorClearance = 1.5;
+    if (candidate.min.y < -floorClearance) return false;
     if (wallBoxesRef.current.some((box) => candidate.intersectsBox(box))) return false;
-    return !propsRef.current.some((other) => other !== prop && candidate.intersectsBox(other.box));
+    return !propsRef.current.some((other) => other !== prop && other !== support && candidate.intersectsBox(other.box));
   };
 
   const rotateSelectedFurniture = (angle: number) => {
@@ -416,11 +419,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           try {
             const savedRaw = window.localStorage.getItem(furnitureLayoutStorageKey);
             if (savedRaw) {
-              const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; z?: number; rotationY?: number; scale?: number }>;
+              const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; y?: number; z?: number; rotationY?: number; scale?: number; supportName?: string | null }>;
               const saved = savedLayout[name];
               if (saved && typeof saved.x === 'number' && Number.isFinite(saved.x) && typeof saved.z === 'number' && Number.isFinite(saved.z) && typeof saved.rotationY === 'number' && Number.isFinite(saved.rotationY)) {
                 model.position.x = saved.x;
                 model.position.z = saved.z;
+                if (typeof saved.y === 'number' && Number.isFinite(saved.y)) model.position.y = saved.y;
                 model.rotation.y = saved.rotationY;
                 if (typeof saved.scale === 'number' && Number.isFinite(saved.scale)) model.scale.multiplyScalar(THREE.MathUtils.clamp(saved.scale, 0.35, 2.5));
               }
@@ -431,6 +435,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           model.updateMatrixWorld(true);
           villaGroup.add(model);
           const worldBounds = new THREE.Box3().setFromObject(model);
+          const savedSupport = (() => { try { const raw = window.localStorage.getItem(furnitureLayoutStorageKey); return raw ? (JSON.parse(raw) as Record<string, { supportName?: string | null }>)[name]?.supportName ?? null : null; } catch { return null; } })();
           propsRef.current.push({
             name,
             category: 'Imported CC0 Furniture',
@@ -441,7 +446,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             actionMessage: 'Inspected imported furniture asset.',
             initialPos: [position[0], model.position.y, position[2]],
             initialRotationY: rotationY,
-            initialScale: baseModelScale
+            initialScale: baseModelScale,
+            supportName: savedSupport
           });
           showFeedback(`3D asset loaded: ${name}`);
         },
@@ -727,7 +733,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
       // Use a horizontal drag plane through the actual surface hit, not a fixed
       // world-origin plane. This keeps touch dragging reliable from elevated camera angles.
-      furnitureDragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), hitPoint);
+      furnitureDragPlane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 0));
       const planePoint = new THREE.Vector3();
       if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) {
         showFeedback('Could not start dragging here. Tap the furniture again from a lower camera angle.');
@@ -764,9 +770,45 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       setFurnitureRay(event);
       const planePoint = new THREE.Vector3();
       if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) return;
-      furnitureDrag.prop.mesh.position.x = planePoint.x + furnitureDrag.offset.x;
-      furnitureDrag.prop.mesh.position.z = planePoint.z + furnitureDrag.offset.z;
-      furnitureDrag.prop.mesh.updateMatrixWorld(true);
+      const moving = furnitureDrag.prop;
+      const previousPosition = moving.mesh.position.clone();
+      moving.mesh.position.x = planePoint.x + furnitureDrag.offset.x;
+      moving.mesh.position.z = planePoint.z + furnitureDrag.offset.z;
+      moving.mesh.updateMatrixWorld(true);
+      const movingBounds = new THREE.Box3().setFromObject(moving.mesh);
+      const supportHits = furnitureRaycaster.intersectObjects(propsRef.current.filter((item) => item !== moving).map((item) => item.mesh), true);
+      let support: InteractivePropItem | null = null;
+      let supportTop = 0;
+      for (const hit of supportHits) {
+        if (!hit.face) continue;
+        const worldNormal = hit.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+        if (worldNormal.y < 0.65) continue;
+        let owner: THREE.Object3D | null = hit.object;
+        while (owner && !support) {
+          support = propsRef.current.find((item) => item !== moving && item.mesh === owner) || null;
+          owner = owner.parent;
+        }
+        if (!support) continue;
+        const top = support.box.max.y;
+        const size = movingBounds.getSize(new THREE.Vector3());
+        const overlapX = Math.max(0, Math.min(movingBounds.max.x, support.box.max.x) - Math.max(movingBounds.min.x, support.box.min.x));
+        const overlapZ = Math.max(0, Math.min(movingBounds.max.z, support.box.max.z) - Math.max(movingBounds.min.z, support.box.min.z));
+        const footprintRatio = (overlapX * overlapZ) / Math.max(size.x * size.z, 1);
+        if (footprintRatio < 0.3) { support = null; continue; }
+        supportTop = hit.point.y;
+        break;
+      }
+      moving.mesh.position.y += (support ? supportTop : 0) - movingBounds.min.y;
+      moving.mesh.updateMatrixWorld(true);
+      const candidate = new THREE.Box3().setFromObject(moving.mesh);
+      if (!isFurniturePlacementValid(moving, candidate, support)) {
+        moving.mesh.position.copy(previousPosition);
+        moving.mesh.updateMatrixWorld(true);
+        return;
+      }
+      moving.supportName = support?.name ?? null;
+      moving.box.copy(candidate);
+      moving.pos = [moving.mesh.position.x, moving.mesh.position.y, moving.mesh.position.z];
     };
     const finishFurnitureDrag = (event: PointerEvent) => {
       if (arrangeLookPointer === event.pointerId) {
@@ -779,12 +821,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       furnitureDrag = null;
       drag.prop.mesh.updateMatrixWorld(true);
       const candidate = new THREE.Box3().setFromObject(drag.prop.mesh);
-      if (!isFurniturePlacementValid(drag.prop, candidate)) {
+      const support = drag.prop.supportName ? propsRef.current.find((item) => item.name === drag.prop.supportName) || null : null;
+      if (!isFurniturePlacementValid(drag.prop, candidate, support)) {
         drag.prop.mesh.position.copy(drag.startPosition);
         drag.prop.mesh.rotation.y = drag.startRotation;
         drag.prop.mesh.updateMatrixWorld(true);
         drag.prop.box.setFromObject(drag.prop.mesh);
-        showFeedback('Placement blocked: choose a clear floor area away from walls and other furniture.');
+        showFeedback('Placement blocked: the object would intersect another object or wall.');
       } else {
         drag.prop.box.copy(candidate);
         drag.prop.pos = [drag.prop.mesh.position.x, drag.prop.mesh.position.y, drag.prop.mesh.position.z];
@@ -915,6 +958,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         }
       });
       for (const prop of propsRef.current) {
+        prop.mesh.updateMatrixWorld(true);
+        prop.box.setFromObject(prop.mesh);
+        prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z];
         if (prop.name.includes('Treadmill') && prop.isActivated) {
           prop.mesh.rotation.y = Math.sin(elapsed * 10) * 0.012;
         }
