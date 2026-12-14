@@ -793,7 +793,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       setShowObjectActions(true);
       setShowMoveActions(true);
       const planePoint = new THREE.Vector3();
-      furnitureDragPlane.constant = hitProp.mesh.position.y;
+      furnitureDragPlane.constant = -hitProp.mesh.position.y;
       if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) {
         showFeedback('Could not start moving this object from the current view.');
         return;
