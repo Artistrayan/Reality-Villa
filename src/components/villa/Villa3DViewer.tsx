@@ -500,13 +500,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       );
     };
 
-    // Image3D distributes these self-contained Poly Haven models under CC0 1.0.
-    // The browser preview uses the same original GLB files with embedded PBR materials.
+    // Main living room: verified single-file Mint GLBs (CC0 1.0), with embedded PBR textures.
+    // The CDN endpoints were checked for model/gltf-binary, byte-range support and CORS.
     loadRealFurniture(
-      'Modern Arm Chair 01 — Poly Haven',
-      'https://image3d.io/models/files/modern-arm-chair-01/modern-arm-chair-01.glb',
-      [260, 0, -330],
-      Math.PI * 0.18
+      'Mid-Century Armchair — Main Living Room · CC0',
+      'https://cdn.mint.gg/owned-artifacts/841847e7c55c9317e794197687afa86c17f40d6aa40d994d3bbbc3dee6dede07',
+      [250, 0, 10],
+      -Math.PI * 0.5,
+      55
     );
     loadRealFurniture(
       'Modern Arm Chair 01 — Social Lounge',
@@ -527,38 +528,35 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       Math.PI
     );
 
-    // Coordinated real-asset placements across all seven villa zones.
-    // Official Poly Haven 1K glTF assets. Geometry and PBR textures are fetched
-    // from the original CC0 distribution; URL remapping handles the model's
-    // separate geometry and texture files without relying on third-party mirrors.
-    const sofa03Resources: Record<string, string> = {
-      'sofa_03.bin': 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/sofa_03/sofa_03.bin',
-      'sofa_03_diff_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_03/sofa_03_diff_1k.jpg',
-      'sofa_03_nor_gl_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_03/sofa_03_nor_gl_1k.jpg',
-      'sofa_03_rough_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/sofa_03/sofa_03_rough_1k.jpg'
-    };
-    const gothicCoffeeTableResources: Record<string, string> = {
-      'gothic_coffee_table.bin': 'https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/gothic_coffee_table/gothic_coffee_table.bin',
-      'gothic_coffee_table_nor_gl_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_coffee_table/gothic_coffee_table_nor_gl_1k.jpg',
-      'gothic_coffee_table_diff_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_coffee_table/gothic_coffee_table_diff_1k.jpg',
-      'gothic_coffee_table_arm_1k.jpg': 'https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/gothic_coffee_table/gothic_coffee_table_arm_1k.jpg'
-    };
-
+    // Curated living-room set: beige upholstery, warm walnut-toned timber and pale marble.
+    // All four assets are single-file GLB 2.0 with embedded PBR textures and CC0 1.0 terms.
     loadRealFurniture(
-      'Sofa 03 — Main Living Room · Poly Haven CC0',
-      'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/sofa_03/sofa_03_1k.gltf',
+      'Beige Three-Seat Sofa — Main Living Room · CC0',
+      'https://cdn.mint.gg/owned-artifacts/d1d3217efc8735f9a2af1183b753145da02687d98370f3b348793dca1dc645bc',
       [0, 0, -160],
       Math.PI,
-      100,
-      sofa03Resources
+      100
     );
     loadRealFurniture(
-      'Gothic Coffee Table — Main Living Room · Poly Haven CC0',
-      'https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/gothic_coffee_table/gothic_coffee_table_1k.gltf',
-      [0, 0, 100],
+      'Marble Coffee Table — Main Living Room · CC0',
+      'https://mint.gg/examples/library-imports/round-marble-coffee-table.glb',
+      [0, 0, 75],
       0,
-      100,
-      gothicCoffeeTableResources
+      100
+    );
+    loadRealFurniture(
+      'Mid-Century Armchair — Main Living Room · CC0',
+      'https://cdn.mint.gg/owned-artifacts/841847e7c55c9317e794197687afa86c17f40d6aa40d994d3bbbc3dee6dede07',
+      [-205, 0, 45],
+      Math.PI * 0.5,
+      55
+    );
+    loadRealFurniture(
+      'TV Stand Cabinet — Main Living Room · CC0',
+      'https://cdn.mint.gg/owned-artifacts/04ed946850f026b85875e0471f30c01166f50aba193f84d3711348cf0841391a',
+      [410, 0, -520],
+      Math.PI * 0.5,
+      100
     );
     loadRealFurniture(
       'Sofa 01 — Conversation Lounge',
