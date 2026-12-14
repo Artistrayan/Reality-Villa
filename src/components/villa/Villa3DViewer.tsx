@@ -318,15 +318,25 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       return texture;
     };
 
-    const travertineTexture = makeSurfaceTexture('#c9b9a5', ['#f1e8dc', '#9d8b76', '#e3d4c0'], 3, 5);
-    const walnutTexture = makeSurfaceTexture('#3a2418', ['#9a6840', '#170f0b', '#70482d'], 2, 1);
-    const marbleTexture = makeSurfaceTexture('#e8e4de', ['#9b8c7d', '#ffffff', '#b5a99c'], 2, 2);
-    if (travertineTexture) travertineMat.map = travertineTexture;
-    if (walnutTexture) walnutMat.map = walnutTexture;
-    if (marbleTexture) applianceMat.map = marbleTexture;
-    travertineMat.needsUpdate = true;
-    walnutMat.needsUpdate = true;
-    applianceMat.needsUpdate = true;
+    const parquetMat = new THREE.MeshStandardMaterial({ color: 0xcdad82, roughness: 0.38 });
+    const wallpaperMat = new THREE.MeshStandardMaterial({ color: 0xf5f1eb, roughness: 0.82 });
+    const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xeae6e0, roughness: 0.18, metalness: 0.08 });
+    const woodenDoorMat = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.32 });
+
+    const parquetTexture = makeSurfaceTexture('#cdad82', ['#b89772', '#decca8', '#9e7a55'], 4, 6);
+    const wallpaperTexture = makeSurfaceTexture('#f5f1eb', ['#e8e1d5', '#ffffff', '#d9cfc1'], 3, 3);
+    const ceramicTexture = makeSurfaceTexture('#eae6e0', ['#ffffff', '#d5d0c8', '#f0ede8'], 4, 4);
+    const doorTexture = makeSurfaceTexture('#4a3222', ['#382417', '#5e412e', '#2c1c11'], 2, 1);
+
+    if (parquetTexture) parquetMat.map = parquetTexture;
+    if (wallpaperTexture) wallpaperMat.map = wallpaperTexture;
+    if (ceramicTexture) ceramicMat.map = ceramicTexture;
+    if (doorTexture) woodenDoorMat.map = doorTexture;
+
+    parquetMat.needsUpdate = true;
+    wallpaperMat.needsUpdate = true;
+    ceramicMat.needsUpdate = true;
+    woodenDoorMat.needsUpdate = true;
 
     const villaGroup = new THREE.Group();
     scene.add(villaGroup);
@@ -348,10 +358,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       return mesh;
     };
 
-    // Slabs & Floors (Non-collidable)
-    addBox(-400, -12, 0, 2000, 24, 3050, travertineMat, false);
-    addBox(-1550, -12, 0, 300, 22, 900, travertineMat, false);
-    addBox(1280, -12, -75, 1360, 22, 3150, travertineMat, false);
+    // Slabs & Floors (Luxury Parquet Wood Flooring)
+    addBox(-400, -12, 0, 2000, 24, 3050, parquetMat, false);
+    addBox(-1550, -12, 0, 300, 22, 900, parquetMat, false);
+    addBox(1280, -12, -75, 1360, 22, 3150, parquetMat, false);
     addBox(2380, -16, 0, 840, 20, 3400, lawnMat, false);
 
     // Ceilings (Non-collidable)
@@ -363,14 +373,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     addBox(500, 180, 1720, 4600, 360, 40, slateMat, true);
     addBox(500, 180, -1770, 4600, 360, 40, slateMat, true);
 
-    // Interior Walls (Collidable)
-    addBox(-1400, 180, 305, 24, 360, 290, plasterMat, true);
-    addBox(-1400, 180, -305, 24, 360, 290, plasterMat, true);
-    addBox(-400, 180, 1500, 2000, 360, 24, plasterMat, true);
-    addBox(-600, 180, -1550, 1600, 360, 24, plasterMat, true);
-    addBox(-400, 180, 300, 24, 360, 1200, plasterMat, true);
-    addBox(-500, 180, 550, 1800, 360, 24, plasterMat, true);
-    addBox(-400, 180, -550, 2000, 360, 24, plasterMat, true);
+    // Interior Walls (Modern Luxury Wallpaper & Kitchen Ceramic)
+    addBox(-1400, 180, 305, 24, 360, 290, wallpaperMat, true);
+    addBox(-1400, 180, -305, 24, 360, 290, wallpaperMat, true);
+    addBox(-400, 180, 1500, 2000, 360, 24, wallpaperMat, true);
+    addBox(-600, 180, -1550, 1600, 360, 24, wallpaperMat, true);
+    addBox(-400, 180, 300, 24, 360, 1200, wallpaperMat, true);
+    addBox(-500, 180, 550, 1800, 360, 24, ceramicMat, true); // Kitchen interior ceramic wall
+    addBox(-400, 180, -550, 2000, 360, 24, wallpaperMat, true);
     addBox(600, 180, 0, 24, 360, 3050, glassMat, true);
 
     // Swimming Pool Basin (Collidable)
@@ -606,7 +616,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
 
     createDoor('Main Living Glass Doors', -388, 130, 0, 16, 260, 260, glassMat, true);
-    createDoor('Social Lounge Acoustic Doors', -388, 130, 1010, 16, 260, 260, walnutMat, false);
+    createDoor('Social Lounge Acoustic Doors', -388, 130, 1010, 16, 260, 260, woodenDoorMat, false);
     createDoor('Pool Terrace Glass Sliders', 588, 130, 0, 16, 260, 440, glassMat, true);
 
     const handleKeyDown = (e: KeyboardEvent) => {
