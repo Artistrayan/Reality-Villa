@@ -859,6 +859,73 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       Math.PI * 0.5
     );
 
+    // Additional CC0 furniture pass — kitchen, dining, private suite and pool.
+    // These are actual downloadable GLB files from individual Mint model pages.
+    // Positions are provisional zone placements; final arrangement remains user-controlled.
+    loadRealFurniture(
+      'Dining Table Set — Kitchen & Dining · CC0',
+      'https://mint.gg/free-3d-models/download/dining-table-set',
+      [250, 0, 1260],
+      Math.PI * 0.5,
+      100
+    );
+    loadRealFurniture(
+      'White Top Freezer Refrigerator — Kitchen · CC0',
+      'https://mint.gg/free-3d-models/download/white-top-freezer-refrigerator',
+      [430, 0, 790],
+      Math.PI * 0.5,
+      100
+    );
+    loadRealFurniture(
+      'King Size Bed — Master Suite · CC0',
+      'https://mint.gg/free-3d-models/download/king-size-bed',
+      [-900, 0, -1050],
+      0,
+      100
+    );
+    loadRealFurniture(
+      'Modern Freestanding Bathtub — Private Suite · CC0',
+      'https://mint.gg/free-3d-models/download/modern-freestanding-bathtub',
+      [-1430, 0, -1280],
+      Math.PI * 0.5,
+      100
+    );
+    loadRealFurniture(
+      'Pedestal Bathroom Sink — Private Suite · CC0',
+      'https://mint.gg/free-3d-models/download/pedestal-bathroom-sink',
+      [-1190, 0, -1450],
+      Math.PI,
+      100
+    );
+    loadRealFurniture(
+      'Wooden Sun Lounger — Pool Deck · CC0',
+      'https://mint.gg/free-3d-models/download/wooden-sun-lounger',
+      [1950, 0, -330],
+      Math.PI * 0.5,
+      100
+    );
+    loadRealFurniture(
+      'Wooden Sun Lounger — Pool Deck 02 · CC0',
+      'https://mint.gg/free-3d-models/download/wooden-sun-lounger',
+      [1950, 0, 500],
+      -Math.PI * 0.5,
+      100
+    );
+    loadRealFurniture(
+      'Fiddle Leaf Fig in Pot — Main Living Room · CC0',
+      'https://mint.gg/free-3d-models/download/fiddle-leaf-fig-in-pot',
+      [430, 0, -350],
+      0,
+      100
+    );
+    loadRealFurniture(
+      'Areca Palm in White Planter — Social Lounge · CC0',
+      'https://mint.gg/free-3d-models/download/areca-palm-in-white-planter',
+      [-1450, 0, 1240],
+      Math.PI * 0.25,
+      100
+    );
+
     // --- Real 3D CC0 GLB Chandeliers, Ceiling Lights, Wall Sconces & Floor Lamps ---
     const CRYSTAL_CHANDELIER_GLB = 'https://cdn.mint.gg/owned-artifacts/881a81c930aa343c6d8dd3c66c54f3216ba062165b058077b322dc630c39c5e2';
     const CRYSTAL_BRASS_CHANDELIER_GLB = 'https://mint.gg/examples/library-imports/crystal-brass-chandelier.glb';
