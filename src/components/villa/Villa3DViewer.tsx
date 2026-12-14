@@ -21,6 +21,17 @@ interface InteractivePropItem {
   initialRotationY: number;
   initialScale: THREE.Vector3;
   supportName: string | null;
+  collidable?: boolean;
+  lightGroup?: string;
+  mountType?: 'floor' | 'ceiling' | 'wall';
+}
+
+interface FixtureLightEntry {
+  light: THREE.PointLight;
+  group: string;
+  baseIntensity: number;
+  enabled: boolean;
+  emitters: THREE.MeshStandardMaterial[];
 }
 
 export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
@@ -110,6 +121,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const doorsRef = useRef<{ name: string; pos: number[]; isOpen: boolean; box: THREE.Box3; mesh: THREE.Mesh }[]>([]);
   const propsRef = useRef<InteractivePropItem[]>([]);
   const wallBoxesRef = useRef<THREE.Box3[]>([]);
+  const fixtureLightsRef = useRef<FixtureLightEntry[]>([]);
   const feedbackTimerRef = useRef<number | null>(null);
   const furnitureLayoutStorageKey = 'reality-villa-furniture-layout-v1';
 
@@ -244,6 +256,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     doorsRef.current = [];
     propsRef.current = [];
     wallBoxesRef.current = [];
+    fixtureLightsRef.current = [];
 
     const touchCapable = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
     setIsTouchDevice(touchCapable);
@@ -364,8 +377,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     addBox(1280, -12, -75, 1360, 22, 3150, parquetMat, false);
     addBox(2380, -16, 0, 840, 20, 3400, lawnMat, false);
 
-    // Ceilings (Non-collidable)
-    addBox(-400, 370, 0, 2020, 30, 3090, plasterMat, false);
+    // Ceilings (Structural upper stucco slab - bottom face at y = 365)
+    const stuccoMat = new THREE.MeshStandardMaterial({ color: 0xf6f2eb, roughness: 0.76 });
+    const stuccoTrimMat = new THREE.MeshStandardMaterial({ color: 0xfbf8f3, roughness: 0.68 });
+    const goldLeafMat = new THREE.MeshStandardMaterial({ color: 0xd6b25e, metalness: 0.86, roughness: 0.22 });
+    const coveGlowMat = new THREE.MeshStandardMaterial({ color: 0xffebc8, emissive: 0xffb85c, emissiveIntensity: 1.0, roughness: 0.35 });
+    addBox(-400, 375, 0, 2020, 20, 3090, stuccoMat, false);
 
     // Perimeter walls (Collidable)
     addBox(-1770, 180, 0, 40, 360, 3450, slateMat, true);
@@ -391,8 +408,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     wallBoxesRef.current = wallBoxes;
 
-    // Luxury architectural detailing: layered stone floors, walnut wall panels,
-    // brass reveals, full-height glazing, coffered ceiling and curated lighting.
+    // Luxury architectural detailing: layered stucco coffered ceilings with stepped cornices,
+    // indirect cove illumination, 24K gold-leaf fillets, sculpted ceiling medallions,
+    // walnut wall panels, and stone fireplace.
     const brassTrim = new THREE.MeshStandardMaterial({ color: 0xc5a15b, metalness: 0.82, roughness: 0.22 });
     const darkBronze = new THREE.MeshStandardMaterial({ color: 0x30251e, metalness: 0.62, roughness: 0.34 });
     const linen = new THREE.MeshStandardMaterial({ color: 0xeadfcd, roughness: 0.94 });
@@ -403,15 +421,105 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     const addDetailBox = (x:number,y:number,z:number,w:number,h:number,d:number,mat:THREE.Material) => addBox(x,y,z,w,h,d,mat,false);
 
-    // Recessed ceiling coves and continuous brass shadow gaps.
-    addDetailBox(-400,348,0,1960,5,3000,brassTrim);
-    addDetailBox(-400,356,0,1930,10,2960,plasterMat);
-    for (const x of [-1320,-760,-200,360]) {
-      addDetailBox(x,334,0,12,18,2920,walnutMat);
-    }
-    for (const z of [-1420,-720,0,720,1420]) {
-      addDetailBox(-400,334,z,1940,18,12,walnutMat);
-    }
+    // Build stepped neoclassical luxury stucco crown moldings, cove LEDs & inner framed coffers per room.
+    const addLuxuryCeilingZone = (cx: number, cz: number, width: number, depth: number) => {
+      const band = 56;
+      const innerRim = 22;
+      const inset = 120;
+      const frameW = Math.max(width - inset * 2, 240);
+      const frameD = Math.max(depth - inset * 2, 240);
+
+      const addPerimeterRect = (rx: number, rz: number, rw: number, rd: number, thickness: number, y: number, h: number, mat: THREE.Material) => {
+        addDetailBox(rx, y, rz - rd / 2 + thickness / 2, rw, h, thickness, mat);
+        addDetailBox(rx, y, rz + rd / 2 - thickness / 2, rw, h, thickness, mat);
+        addDetailBox(rx - rw / 2 + thickness / 2, y, rz, thickness, h, Math.max(rd - thickness * 2, 10), mat);
+        addDetailBox(rx + rw / 2 - thickness / 2, y, rz, thickness, h, Math.max(rd - thickness * 2, 10), mat);
+      };
+
+      // Step 1: Upper wall-to-ceiling stucco frieze (y = 357..365)
+      addPerimeterRect(cx, cz, width, depth, band, 361, 8, stuccoTrimMat);
+      // Step 2: Lower stepped cornice soffit overhang (y = 345..354)
+      addPerimeterRect(cx, cz, width - 20, depth - 20, band + 16, 349.5, 9, stuccoMat);
+      // Step 3: Delicate inner gold-leaf fillet along cornice edge (y = 344.5)
+      addPerimeterRect(cx, cz, width - band * 2 - 8, depth - band * 2 - 8, 3, 344.5, 2, goldLeafMat);
+      // Step 4: Recessed indirect cove LED strip tucked above the soffit lip (y = 355.5)
+      addPerimeterRect(cx, cz, width - band * 2 + 12, depth - band * 2 + 12, 8, 355.5, 3, coveGlowMat);
+
+      // Step 5: Inner neoclassical stucco frame molding & gilded trim (y = 359..365)
+      addPerimeterRect(cx, cz, frameW, frameD, innerRim, 362, 6, stuccoTrimMat);
+      addPerimeterRect(cx, cz, frameW - innerRim, frameD - innerRim, 8, 359, 4, stuccoMat);
+      addPerimeterRect(cx, cz, frameW - innerRim - 10, frameD - innerRim - 10, 2.5, 358, 2, goldLeafMat);
+
+      // Corner stepped stucco rosettes at the 4 corners of the inner frame
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          addDetailBox(cx + sx * (frameW / 2 - innerRim / 2), 358.5, cz + sz * (frameD / 2 - innerRim / 2), 34, 7, 34, stuccoTrimMat);
+          addDetailBox(cx + sx * (frameW / 2 - innerRim / 2), 354.5, cz + sz * (frameD / 2 - innerRim / 2), 18, 2, 18, goldLeafMat);
+        }
+      }
+    };
+
+    // Sculpted 3D circular stucco ceiling medallion (گُل‌سقف گچبری برجسته) above each chandelier
+    const addStuccoMedallion = (cx: number, cz: number, radius = 92) => {
+      const group = new THREE.Group();
+      group.position.set(cx, 365, cz);
+
+      const outerDisc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.96, 5, 48), stuccoTrimMat);
+      outerDisc.position.y = -2.5;
+      group.add(outerDisc);
+
+      const outerTorus = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.88, 3.2, 12, 48), stuccoMat);
+      outerTorus.rotation.x = Math.PI / 2;
+      outerTorus.position.y = -5;
+      group.add(outerTorus);
+
+      const goldRing = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.68, 1.8, 10, 48), goldLeafMat);
+      goldRing.rotation.x = Math.PI / 2;
+      goldRing.position.y = -6.5;
+      group.add(goldRing);
+
+      const innerDisc = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.56, radius * 0.5, 6, 36), stuccoTrimMat);
+      innerDisc.position.y = -5.5;
+      group.add(innerDisc);
+
+      // 24 radial sculpted plaster acanthus relief ribs
+      for (let i = 0; i < 24; i++) {
+        const angle = (i / 24) * Math.PI * 2;
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.34, 3.5, 4.2), stuccoMat);
+        rib.position.set(Math.cos(angle) * (radius * 0.72), -5.2, Math.sin(angle) * (radius * 0.72));
+        rib.rotation.y = -angle;
+        group.add(rib);
+      }
+
+      const centerHub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.13, 9, 24), stuccoTrimMat);
+      centerHub.position.y = -7.5;
+      group.add(centerHub);
+
+      const centerGoldCollar = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.16, 1.5, 10, 24), goldLeafMat);
+      centerGoldCollar.rotation.x = Math.PI / 2;
+      centerGoldCollar.position.y = -11;
+      group.add(centerGoldCollar);
+
+      villaGroup.add(group);
+    };
+
+    // Apply luxury stucco ceiling coffers across all 6 interior zones
+    addLuxuryCeilingZone(-900, 0, 960, 1060);      // 1. Entrance & Reception
+    addLuxuryCeilingZone(100, 0, 960, 1060);       // 2. Main Living Room
+    addLuxuryCeilingZone(100, 1025, 960, 910);     // 3. Kitchen & Dining Area
+    addLuxuryCeilingZone(-900, 1025, 960, 910);    // 6. Conversation & Social Lounge
+    addLuxuryCeilingZone(-900, -1050, 960, 960);   // 5. Master Bedroom Suite
+    addLuxuryCeilingZone(100, -1050, 960, 960);    // Dressing & Makeup Suite
+
+    // Sculpted stucco ceiling medallions centered directly above every chandelier & pendant
+    addStuccoMedallion(80, -220, 96);     // Main Living Room North Chandelier
+    addStuccoMedallion(80, 260, 88);      // Main Living Room South Chandelier
+    addStuccoMedallion(-900, 0, 92);      // Entrance & Reception Grand Chandelier
+    addStuccoMedallion(-900, 1025, 84);   // Social Lounge Chandelier
+    addStuccoMedallion(250, 1260, 62);    // Dining Table Pendant
+    addStuccoMedallion(-80, 1020, 60);    // Kitchen Island Pendant
+    addStuccoMedallion(-900, -1050, 74);  // Master Bedroom Ceiling Lamp
+    addStuccoMedallion(100, -1050, 74);   // Dressing Suite Ceiling Lamp
 
     // Architectural wall panel rhythm and stone skirting.
     for (const z of [-1280,-920,-560,-200,160,520,880,1240]) {
@@ -431,15 +539,30 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     for(let x=-1320;x<=520;x+=460) addDetailBox(x,-0.5,0,2,1,2980,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
     for(let z=-1320;z<=1320;z+=460) addDetailBox(-400,-0.4,z,1980,1,2,new THREE.MeshStandardMaterial({color:0x9e8d7b,roughness:0.7}));
 
-    // Furnishings are exclusively imported real-world GLB assets. No primitive-geometry furniture fallback is permitted.
+    // Furnishings, chandeliers, wall sconces, light switches, and wall outlets are exclusively
+    // imported real-world CC0 GLB 3D models. No primitive-geometry furniture fallback is permitted.
+    interface FurnitureLoadOptions {
+      mountType?: 'floor' | 'ceiling' | 'wall';
+      targetY?: number;
+      collidable?: boolean;
+      category?: string;
+      actionMessage?: string;
+      lightGroup?: string;
+      lightIntensity?: number;
+      quiet?: boolean;
+    }
+
     const loadRealFurniture = (
       name: string,
       url: string,
       position: [number, number, number],
       rotationY = 0,
       scale = 100,
-      resources: Record<string, string> = {}
+      resources: Record<string, string> = {},
+      options: FurnitureLoadOptions = {}
     ) => {
+      const mountType = options.mountType ?? 'floor';
+      const collidable = options.collidable ?? (mountType === 'floor');
       const manager = new THREE.LoadingManager();
       manager.setURLModifier((requestedUrl) => {
         const fileName = decodeURIComponent(requestedUrl.split('/').pop() || requestedUrl);
@@ -456,11 +579,15 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           const baseModelScale = model.scale.clone();
           model.position.set(position[0], position[1], position[2]);
           model.rotation.y = rotationY;
+          const emitters: THREE.MeshStandardMaterial[] = [];
           model.traverse((node) => {
             if (node instanceof THREE.Mesh) {
-              node.castShadow = true;
+              node.castShadow = mountType === 'floor';
               node.receiveShadow = true;
               node.frustumCulled = true;
+              if (options.lightIntensity && node.material instanceof THREE.MeshStandardMaterial) {
+                emitters.push(node.material);
+              }
             }
           });
           model.updateMatrixWorld(true);
@@ -469,42 +596,87 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             console.warn('[Reality Villa] Invalid GLB furniture bounds:', name);
             return;
           }
-          // Normalize imported glTF origin to the villa floor while preserving its authored proportions.
-          model.position.y -= bounds.min.y;
-          try {
-            const savedRaw = window.localStorage.getItem(furnitureLayoutStorageKey);
-            if (savedRaw) {
-              const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; y?: number; z?: number; rotationY?: number; scale?: number; supportName?: string | null }>;
-              const saved = savedLayout[name];
-              if (saved && typeof saved.x === 'number' && Number.isFinite(saved.x) && typeof saved.z === 'number' && Number.isFinite(saved.z) && typeof saved.rotationY === 'number' && Number.isFinite(saved.rotationY)) {
-                model.position.x = saved.x;
-                model.position.z = saved.z;
-                if (typeof saved.y === 'number' && Number.isFinite(saved.y)) model.position.y = saved.y;
-                model.rotation.y = saved.rotationY;
-                if (typeof saved.scale === 'number' && Number.isFinite(saved.scale)) model.scale.multiplyScalar(THREE.MathUtils.clamp(saved.scale, 0.35, 2.5));
-              }
+
+          if (mountType === 'ceiling') {
+            const ceilingY = options.targetY ?? position[1];
+            model.position.y += ceilingY - bounds.max.y;
+          } else if (mountType === 'wall') {
+            const centerY = (bounds.min.y + bounds.max.y) * 0.5;
+            model.position.y += (options.targetY ?? position[1]) - centerY;
+            const normRot = Math.atan2(Math.sin(rotationY), Math.cos(rotationY));
+            if (Math.abs(normRot) < 0.25) {
+              model.position.z += position[2] - bounds.min.z;
+            } else if (Math.abs(Math.abs(normRot) - Math.PI) < 0.25) {
+              model.position.z += position[2] - bounds.max.z;
+            } else if (Math.abs(normRot - Math.PI / 2) < 0.25) {
+              model.position.x += position[0] - bounds.min.x;
+            } else if (Math.abs(normRot + Math.PI / 2) < 0.25) {
+              model.position.x += position[0] - bounds.max.x;
             }
-          } catch (error) {
-            console.warn('[Reality Villa] Saved furniture layout is invalid; using default placement.', error);
+          } else {
+            // Normalize imported glTF origin to the villa floor while preserving its authored proportions.
+            model.position.y -= bounds.min.y;
           }
+
+          const defaultPos: [number, number, number] = [model.position.x, model.position.y, model.position.z];
+
+          if (mountType === 'floor') {
+            try {
+              const savedRaw = window.localStorage.getItem(furnitureLayoutStorageKey);
+              if (savedRaw) {
+                const savedLayout = JSON.parse(savedRaw) as Record<string, { x?: number; y?: number; z?: number; rotationY?: number; scale?: number; supportName?: string | null }>;
+                const saved = savedLayout[name];
+                if (saved && typeof saved.x === 'number' && Number.isFinite(saved.x) && typeof saved.z === 'number' && Number.isFinite(saved.z) && typeof saved.rotationY === 'number' && Number.isFinite(saved.rotationY)) {
+                  model.position.x = saved.x;
+                  model.position.z = saved.z;
+                  if (typeof saved.y === 'number' && Number.isFinite(saved.y)) model.position.y = saved.y;
+                  model.rotation.y = saved.rotationY;
+                  if (typeof saved.scale === 'number' && Number.isFinite(saved.scale)) model.scale.multiplyScalar(THREE.MathUtils.clamp(saved.scale, 0.35, 2.5));
+                }
+              }
+            } catch (error) {
+              console.warn('[Reality Villa] Saved furniture layout is invalid; using default placement.', error);
+            }
+          }
+
           model.updateMatrixWorld(true);
           villaGroup.add(model);
           const worldBounds = new THREE.Box3().setFromObject(model);
+
+          if (options.lightIntensity && options.lightIntensity > 0) {
+            const center = worldBounds.getCenter(new THREE.Vector3());
+            const pointLight = new THREE.PointLight(0xffdca8, options.lightIntensity, 1250, 0);
+            pointLight.position.set(center.x, mountType === 'ceiling' ? worldBounds.min.y - 12 : center.y, center.z);
+            scene.add(pointLight);
+            fixtureLightsRef.current.push({
+              light: pointLight,
+              group: options.lightGroup ?? 'all',
+              baseIntensity: options.lightIntensity,
+              enabled: true,
+              emitters
+            });
+          }
+
           const savedSupport = (() => { try { const raw = window.localStorage.getItem(furnitureLayoutStorageKey); return raw ? (JSON.parse(raw) as Record<string, { supportName?: string | null }>)[name]?.supportName ?? null : null; } catch { return null; } })();
           propsRef.current.push({
             name,
-            category: 'Imported CC0 Furniture',
+            category: options.category ?? 'Imported CC0 Furniture',
             pos: [model.position.x, model.position.y, model.position.z],
             box: worldBounds,
             mesh: model,
             isActivated: false,
-            actionMessage: 'Inspected imported furniture asset.',
-            initialPos: [position[0], model.position.y, position[2]],
+            actionMessage: options.actionMessage ?? 'Inspected imported furniture asset.',
+            initialPos: defaultPos,
             initialRotationY: rotationY,
             initialScale: baseModelScale,
-            supportName: savedSupport
+            supportName: savedSupport,
+            collidable,
+            lightGroup: options.lightGroup,
+            mountType
           });
-          showFeedback(`3D asset loaded: ${name}`);
+          if (!options.quiet) {
+            showFeedback(`3D asset loaded: ${name}`);
+          }
         },
         undefined,
         (error) => {
@@ -607,6 +779,180 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       [-1450, 0, -1320],
       Math.PI * 0.5
     );
+
+    // --- Real 3D CC0 GLB Chandeliers, Ceiling Lights, Wall Sconces & Floor Lamps ---
+    const CRYSTAL_CHANDELIER_GLB = 'https://cdn.mint.gg/owned-artifacts/881a81c930aa343c6d8dd3c66c54f3216ba062165b058077b322dc630c39c5e2';
+    const CRYSTAL_BRASS_CHANDELIER_GLB = 'https://mint.gg/examples/library-imports/crystal-brass-chandelier.glb';
+    const BRASS_CHANDELIER_GLB = 'https://mint.gg/examples/library-imports/brass-chandelier.glb';
+    const PENDANT_CEILING_LIGHT_GLB = 'https://cdn.mint.gg/owned-artifacts/ef9ef4d9a959c10e653892543a0459400d4ce35f69949835bdaa06e106d22149';
+    const GLOBE_CEILING_LAMP_GLB = 'https://mint.gg/examples/library-imports/globe-ceiling-lamp.glb';
+    const MODERN_FLOOR_LAMP_GLB = 'https://cdn.mint.gg/owned-artifacts/65c8bb0a8386fbb3398fba39a65fb52b7163667610d7074b5ca606fb1df8128e';
+    const BRASS_WALL_SCONCE_GLB = 'https://mint.gg/examples/library-imports/brass-industrial-wall-sconce.glb';
+    const LIGHT_SWITCH_GLB = 'https://cdn.mint.gg/owned-artifacts/02f0ec13a1149c9bfb33127cd27cec805587f151bedfeffdce31bab463cbc812';
+    const WALL_POWER_OUTLET_GLB = 'https://cdn.mint.gg/owned-artifacts/55861664bdb6a9ff2e0f9b613359806e1de961bbc262cdc355b1c1f5350c4cd3';
+
+    loadRealFurniture(
+      'Crystal Chandelier — Main Living Room · CC0',
+      CRYSTAL_CHANDELIER_GLB,
+      [80, 354, -220],
+      0,
+      72,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'living', lightIntensity: 1.9, actionMessage: 'Toggled Living Room Crystal Chandelier.' }
+    );
+    loadRealFurniture(
+      'Crystal Brass Chandelier — Living Salon South · CC0',
+      CRYSTAL_BRASS_CHANDELIER_GLB,
+      [80, 354, 260],
+      0,
+      105,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'living', lightIntensity: 1.6, actionMessage: 'Toggled Living Salon Crystal Brass Chandelier.' }
+    );
+    loadRealFurniture(
+      'Brass Chandelier — Entrance Reception · CC0',
+      BRASS_CHANDELIER_GLB,
+      [-900, 354, 0],
+      0,
+      115,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'entrance', lightIntensity: 1.8, actionMessage: 'Toggled Reception Grand Brass Chandelier.' }
+    );
+    loadRealFurniture(
+      'Crystal Brass Chandelier — Social Lounge · CC0',
+      CRYSTAL_BRASS_CHANDELIER_GLB,
+      [-900, 354, 1025],
+      0,
+      100,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'lounge', lightIntensity: 1.7, actionMessage: 'Toggled Social Lounge Chandelier.' }
+    );
+    loadRealFurniture(
+      'Pendant Ceiling Light — Dining Table · CC0',
+      PENDANT_CEILING_LIGHT_GLB,
+      [250, 354, 1260],
+      0,
+      52,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'kitchen', lightIntensity: 1.5, actionMessage: 'Toggled Dining Table Pendant Light.' }
+    );
+    loadRealFurniture(
+      'Pendant Ceiling Light — Kitchen Island · CC0',
+      PENDANT_CEILING_LIGHT_GLB,
+      [-80, 354, 1020],
+      0,
+      48,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'kitchen', lightIntensity: 1.5, actionMessage: 'Toggled Kitchen Pendant Light.' }
+    );
+    loadRealFurniture(
+      'Globe Ceiling Lamp — Master Bedroom · CC0',
+      GLOBE_CEILING_LAMP_GLB,
+      [-900, 354, -1050],
+      0,
+      85,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'bedroom', lightIntensity: 1.5, actionMessage: 'Toggled Master Suite Ceiling Lamp.' }
+    );
+    loadRealFurniture(
+      'Globe Ceiling Lamp — Dressing Suite · CC0',
+      GLOBE_CEILING_LAMP_GLB,
+      [100, 354, -1050],
+      0,
+      85,
+      {},
+      { mountType: 'ceiling', targetY: 354, collidable: false, category: 'Chandelier', lightGroup: 'bedroom', lightIntensity: 1.5, actionMessage: 'Toggled Dressing Suite Ceiling Lamp.' }
+    );
+    loadRealFurniture(
+      'Modern Floor Lamp — Living Room · CC0',
+      MODERN_FLOOR_LAMP_GLB,
+      [-260, 0, -240],
+      Math.PI * 0.25,
+      92,
+      {},
+      { mountType: 'floor', collidable: true, category: 'Floor Lamp', lightGroup: 'living', lightIntensity: 1.0, actionMessage: 'Toggled Living Room Floor Lamp.' }
+    );
+    loadRealFurniture(
+      'Modern Floor Lamp — Social Lounge · CC0',
+      MODERN_FLOOR_LAMP_GLB,
+      [-1280, 0, 1340],
+      Math.PI * 0.5,
+      92,
+      {},
+      { mountType: 'floor', collidable: true, category: 'Floor Lamp', lightGroup: 'lounge', lightIntensity: 1.0, actionMessage: 'Toggled Social Lounge Floor Lamp.' }
+    );
+
+    // Wall Sconces (3D CC0 GLB)
+    const wallSconces: Array<{ name: string; pos: [number, number, number]; rot: number; group: string }> = [
+      { name: 'Brass Wall Sconce — Living West North · CC0', pos: [-388, 200, -210], rot: Math.PI / 2, group: 'living' },
+      { name: 'Brass Wall Sconce — Living West South · CC0', pos: [-388, 200, 210], rot: Math.PI / 2, group: 'living' },
+      { name: 'Brass Wall Sconce — Entrance North · CC0', pos: [-1388, 200, -305], rot: Math.PI / 2, group: 'entrance' },
+      { name: 'Brass Wall Sconce — Entrance South · CC0', pos: [-1388, 200, 305], rot: Math.PI / 2, group: 'entrance' },
+    ];
+    for (const sc of wallSconces) {
+      loadRealFurniture(
+        sc.name,
+        BRASS_WALL_SCONCE_GLB,
+        sc.pos,
+        sc.rot,
+        100,
+        {},
+        { mountType: 'wall', targetY: sc.pos[1], collidable: false, category: 'Wall Sconce', lightGroup: sc.group, lightIntensity: 0.9, quiet: true, actionMessage: 'Toggled Wall Sconce.' }
+      );
+    }
+
+    // --- Real 3D CC0 GLB Light Switches (کلیدهای برق سه‌بعدی متصل به لوسترها) ---
+    const lightSwitches: Array<{ name: string; pos: [number, number, number]; rot: number; group: string }> = [
+      { name: 'Light Switch — Entrance Reception · CC0', pos: [-1388, 128, 220], rot: Math.PI / 2, group: 'entrance' },
+      { name: 'Light Switch — Entrance Foyer North · CC0', pos: [-1388, 128, -220], rot: Math.PI / 2, group: 'entrance' },
+      { name: 'Light Switch — Entrance to Living · CC0', pos: [-412, 128, -200], rot: -Math.PI / 2, group: 'entrance' },
+      { name: 'Light Switch — Main Living Room · CC0', pos: [-388, 128, -200], rot: Math.PI / 2, group: 'living' },
+      { name: 'Light Switch — Kitchen Archway · CC0', pos: [340, 128, 562], rot: 0, group: 'kitchen' },
+      { name: 'Light Switch — Kitchen West · CC0', pos: [-388, 128, 720], rot: Math.PI / 2, group: 'kitchen' },
+      { name: 'Light Switch — Social Lounge · CC0', pos: [-780, 128, 562], rot: 0, group: 'lounge' },
+      { name: 'Light Switch — Master Bedroom · CC0', pos: [-620, 128, -562], rot: Math.PI, group: 'bedroom' },
+      { name: 'Light Switch — Dressing Suite · CC0', pos: [180, 128, -562], rot: Math.PI, group: 'bedroom' },
+    ];
+    for (const sw of lightSwitches) {
+      loadRealFurniture(
+        sw.name,
+        LIGHT_SWITCH_GLB,
+        sw.pos,
+        sw.rot,
+        8.5,
+        {},
+        { mountType: 'wall', targetY: sw.pos[1], collidable: false, category: 'Electrical Switch', lightGroup: sw.group, quiet: true, actionMessage: `Switched ${sw.group} chandelier lighting.` }
+      );
+    }
+
+    // --- Real 3D CC0 GLB Wall Power Outlets (پریزهای برق دیواری سه‌بعدی) ---
+    const powerOutlets: Array<{ name: string; pos: [number, number, number]; rot: number }> = [
+      { name: 'Power Outlet — Entrance Reception · CC0', pos: [-1388, 38, 390], rot: Math.PI / 2 },
+      { name: 'Power Outlet — Living Room TV Media · CC0', pos: [260, 42, -538], rot: 0 },
+      { name: 'Power Outlet — Living Room North Wall · CC0', pos: [-180, 38, -538], rot: 0 },
+      { name: 'Power Outlet — Living Room South Wall · CC0', pos: [80, 38, 538], rot: Math.PI },
+      { name: 'Power Outlet — Living Room West Wall · CC0', pos: [-388, 38, 210], rot: Math.PI / 2 },
+      { name: 'Power Outlet — Kitchen Backsplash East · CC0', pos: [120, 115, 562], rot: 0 },
+      { name: 'Power Outlet — Kitchen Backsplash West · CC0', pos: [-180, 115, 562], rot: 0 },
+      { name: 'Power Outlet — Kitchen Counter West · CC0', pos: [-388, 110, 820], rot: Math.PI / 2 },
+      { name: 'Power Outlet — Dining South Wall · CC0', pos: [420, 38, 1488], rot: Math.PI },
+      { name: 'Power Outlet — Social Lounge East · CC0', pos: [-412, 38, 760], rot: -Math.PI / 2 },
+      { name: 'Power Outlet — Social Lounge South · CC0', pos: [-920, 38, 1488], rot: Math.PI },
+      { name: 'Power Outlet — Master Bedroom South · CC0', pos: [-1080, 38, -562], rot: Math.PI },
+      { name: 'Power Outlet — Master Bedroom Bedside · CC0', pos: [-1050, 55, -1538], rot: 0 },
+      { name: 'Power Outlet — Dressing Suite Vanity · CC0', pos: [40, 105, -562], rot: Math.PI },
+    ];
+    for (const out of powerOutlets) {
+      loadRealFurniture(
+        out.name,
+        WALL_POWER_OUTLET_GLB,
+        out.pos,
+        out.rot,
+        8.5,
+        {},
+        { mountType: 'wall', targetY: out.pos[1], collidable: false, category: 'Electrical Outlet', quiet: true, actionMessage: '220V/16A AC Grounded Wall Power Outlet (Active).' }
+      );
+    }
 
     // Doors
     const createDoor = (name: string, px: number, py: number, pz: number, w: number, h: number, d: number, mat: THREE.Material, isOpen: boolean) => {
@@ -1031,7 +1377,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
 
       for (const prop of propsRef.current) {
-        if (playerBox.intersectsBox(prop.box)) return true;
+        if (prop.collidable !== false && playerBox.intersectsBox(prop.box)) return true;
       }
 
       return false;
@@ -1114,13 +1460,19 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (scene.background instanceof THREE.Color) {
         if (st.isNight) {
           scene.background.setHex(0x060913);
-          ambientLight.intensity = 0.25;
-          sunLight.intensity = 0.4;
+          ambientLight.intensity = 0.28;
+          sunLight.intensity = 0.35;
+          coveGlowMat.emissiveIntensity = 1.45;
         } else {
           scene.background.setHex(0xc8d1d2);
-          ambientLight.intensity = 0.6;
-          sunLight.intensity = 2.2;
+          ambientLight.intensity = 0.65;
+          sunLight.intensity = 2.1;
+          coveGlowMat.emissiveIntensity = 0.45;
         }
+      }
+      const lightMultiplier = st.isNight ? 1.0 : 0.38;
+      for (const entry of fixtureLightsRef.current) {
+        entry.light.intensity = entry.enabled ? entry.baseIntensity * lightMultiplier : 0;
       }
 
       const eyePos = st.pos.clone().add(new THREE.Vector3(0, 168, 0));
@@ -1197,6 +1549,16 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     if (selectedDoorRef.current) toggleDoor(selectedDoorRef.current);
   };
 
+  const toggleLightGroup = (group: string) => {
+    const matches = fixtureLightsRef.current.filter((entry) => entry.group === group || group === 'all');
+    if (matches.length === 0) return null;
+    const nextEnabled = !matches.some((entry) => entry.enabled);
+    for (const entry of matches) {
+      entry.enabled = nextEnabled;
+    }
+    return nextEnabled;
+  };
+
   const handleInteract = () => {
     const actorPosition = stateRef.current.pos;
     const nearestDoor = doorsRef.current
@@ -1205,7 +1567,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       .sort((a, b) => a.distance - b.distance)[0];
     const nearestProp = propsRef.current
       .map((prop) => ({ prop, distance: new THREE.Vector3(prop.pos[0], actorPosition.y, prop.pos[2]).distanceTo(actorPosition) }))
-      .filter((entry) => entry.distance < 400)
+      .filter((entry) => entry.distance < 400 && entry.prop.mountType !== 'ceiling')
       .sort((a, b) => a.distance - b.distance)[0];
     if (nearestDoor && (!nearestProp || nearestDoor.distance <= nearestProp.distance)) {
       toggleDoor(nearestDoor.door);
@@ -1214,6 +1576,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     if (nearestProp) {
       const prop = nearestProp.prop;
       prop.isActivated = !prop.isActivated;
+      if (prop.category === 'Electrical Switch' && prop.lightGroup) {
+        const lightsOn = toggleLightGroup(prop.lightGroup);
+        showFeedback(`[${prop.category}] ${prop.name}: ${lightsOn ? 'Lights ON' : 'Lights OFF'}`);
+        return;
+      }
       prop.mesh.traverse((node) => {
         if (!(node instanceof THREE.Mesh)) return;
         const materials = Array.isArray(node.material) ? node.material : [node.material];
@@ -1369,6 +1736,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
                   const prop = selectedPropRef.current;
                   if (!prop) return;
                   prop.isActivated = !prop.isActivated;
+                  if ((prop.category === 'Electrical Switch' || prop.category === 'Chandelier' || prop.category === 'Wall Sconce' || prop.category === 'Floor Lamp') && prop.lightGroup) {
+                    const lightsOn = toggleLightGroup(prop.lightGroup);
+                    showFeedback(`${prop.name}: ${lightsOn ? 'Lights ON' : 'Lights OFF'}`);
+                    return;
+                  }
                   prop.mesh.traverse((node) => {
                     if (!(node instanceof THREE.Mesh)) return;
                     const materials = Array.isArray(node.material) ? node.material : [node.material];
