@@ -692,6 +692,15 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
     const handleFurniturePointerDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+      // The right-hand touch area is reserved for camera look. Do not let
+      // furniture hit-testing consume its pointerdown before the camera handler.
+      if (event.pointerType === 'touch' && !arrangeModeRef.current) {
+        const rect = canvas.getBoundingClientRect();
+        const localX = event.clientX - rect.left;
+        if (localX >= rect.width * 0.42) return;
+      }
+
       event.preventDefault();
       event.stopImmediatePropagation();
       setFurnitureRay(event);
