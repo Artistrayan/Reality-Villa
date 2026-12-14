@@ -696,16 +696,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const handleFurniturePointerDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
 
-      // The right-hand touch area is reserved for camera look. Do not let
-      // furniture hit-testing consume its pointerdown before the camera handler.
-      if (event.pointerType === 'touch' && !arrangeModeRef.current) {
-        const rect = canvas.getBoundingClientRect();
-        const localX = event.clientX - rect.left;
-        if (localX >= rect.width * 0.42) return;
-      }
-
-      event.preventDefault();
-      event.stopImmediatePropagation();
       setFurnitureRay(event);
       const intersections = furnitureRaycaster.intersectObjects([
         ...propsRef.current.map((prop) => prop.mesh),
@@ -723,6 +713,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         if (hitProp || hitDoor) break;
       }
 
+      if (!hitProp && !hitDoor) return;
+      // Only consume the pointer after a real scene object has been hit. Empty
+      // space remains available to the camera-look handler on touch screens.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
       if (hitDoor) {
         selectedPropRef.current = null;
         selectedDoorRef.current = hitDoor;
@@ -737,6 +733,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         return;
       }
       if (!hitProp) {
+        if (arrangeModeRef.current) return;
         selectedPropRef.current = null;
         selectedDoorRef.current = null;
         setShowObjectActions(false);
@@ -749,7 +746,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         return;
       }
 
-      if (selectedPropRef.current !== hitProp) {
+      if (selectedPropRef.current !== hitProp && !arrangeModeRef.current) {
         selectedPropRef.current = hitProp;
         selectedDoorRef.current = null;
         setShowObjectActions(true);
@@ -770,7 +767,16 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         return;
       }
 
+      // In arrange mode, touching any furniture selects and starts dragging it
+      // in the same gesture; it must never toggle arrange mode off.
+      selectedPropRef.current = hitProp;
+      selectedDoorRef.current = null;
+      setSelectedFurnitureName(hitProp.name);
+      setSelectedDoorName(null);
+      setShowObjectActions(true);
+      setShowMoveActions(true);
       const planePoint = new THREE.Vector3();
+      furnitureDragPlane.constant = hitProp.mesh.position.y;
       if (!furnitureRaycaster.ray.intersectPlane(furnitureDragPlane, planePoint)) {
         showFeedback('Could not start moving this object from the current view.');
         return;
@@ -933,7 +939,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     let lookLast = { x: 0, y: 0 };
 
     const handlePointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' || arrangeModeRef.current) return;
+      if (event.pointerType !== 'touch') return;
       event.preventDefault();
       setIsTouchDevice(true);
       const rect = canvas.getBoundingClientRect();
@@ -954,7 +960,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
 
     const handlePointerMoveTouch = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' || arrangeModeRef.current) return;
+      if (event.pointerType !== 'touch') return;
       if (event.pointerId !== lookPointerId) return;
       event.preventDefault();
 
@@ -1091,11 +1097,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
 
       const eyePos = st.pos.clone().add(new THREE.Vector3(0, 168, 0));
-      if (arrangeModeRef.current) {
-        const horizontal = arrangeCamera.distance * Math.cos(arrangeCamera.pitch);
-        camera.position.set(st.pos.x + Math.sin(arrangeCamera.yaw) * horizontal, 168 + arrangeCamera.distance * Math.sin(arrangeCamera.pitch), st.pos.z + Math.cos(arrangeCamera.yaw) * horizontal);
-        camera.lookAt(st.pos.x, 100, st.pos.z);
-      } else if (st.cameraMode === '1P') {
+      if (st.cameraMode === '1P') {
         camera.position.copy(eyePos);
       } else {
         const offset = new THREE.Vector3(
@@ -1361,12 +1363,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
                 <button type="button" title="Pick up / move" aria-label="Pick up object" onClick={() => {
                   const next = !arrangeModeRef.current;
                   arrangeModeRef.current = next;
-                  if (next) {
-                    arrangeCameraRef.current.yaw = stateRef.current.yaw;
-                    arrangeCameraRef.current.pitch = 0.62;
-                    arrangeCameraRef.current.distance = 1150;
-                    if (document.pointerLockElement) document.exitPointerLock();
-                  }
+                              if (next && document.pointerLockElement) document.exitPointerLock();
                   setIsArrangeMode(next);
                   showFeedback(next ? 'Touch and drag the selected object.' : 'Movement paused.');
                 }} className={`flex h-10 w-10 items-center justify-center rounded-xl border ${isArrangeMode ? 'border-amber-300 bg-amber-500 text-slate-950' : 'border-slate-700 bg-slate-800 text-white'}`}><Hand className="h-5 w-5" /></button>
