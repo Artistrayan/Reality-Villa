@@ -59,7 +59,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const x = dx * scale;
     const y = dy * scale;
     stateRef.current.touchMoveDir.set(
-      THREE.MathUtils.clamp(x / radius, -1, 1),
+      THREE.MathUtils.clamp(-x / radius, -1, 1),
       THREE.MathUtils.clamp(-y / radius, -1, 1)
     );
     knob.style.transform = `translate3d(${x}px, ${y}px, 0)`;
