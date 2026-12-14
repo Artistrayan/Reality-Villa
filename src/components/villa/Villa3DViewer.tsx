@@ -1,8 +1,10 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Camera, Moon, Sun, RotateCcw, RotateCw, Move, Hand, Check, PackageOpen, MousePointerClick, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
+import { createLuxuryWallpaperMaterial, applyWorldWallpaperUVs } from './luxuryWallpaper.ts';
 
 interface Villa3DViewerProps {
   onClose?: () => void;
@@ -269,6 +271,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
     renderer.domElement.style.touchAction = 'none';
     renderer.domElement.style.userSelect = 'none';
     renderer.domElement.style.webkitUserSelect = 'none';
@@ -278,6 +283,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTexture = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTexture;
+    scene.environmentIntensity = 0.85;
+    pmremGenerator.dispose();
 
     const ambientLight = new THREE.AmbientLight(0xffead5, 0.82);
     scene.add(ambientLight);
@@ -331,23 +342,22 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       return texture;
     };
 
+    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
     const parquetMat = new THREE.MeshStandardMaterial({ color: 0xcdad82, roughness: 0.38 });
-    const wallpaperMat = new THREE.MeshStandardMaterial({ color: 0xf5f1eb, roughness: 0.82 });
+    const imperialDamaskBundle = createLuxuryWallpaperMaterial('imperialDamask', maxAnisotropy);
+    const palaceSilkBundle = createLuxuryWallpaperMaterial('palaceSilk', maxAnisotropy);
     const ceramicMat = new THREE.MeshStandardMaterial({ color: 0xeae6e0, roughness: 0.18, metalness: 0.08 });
     const woodenDoorMat = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.32 });
 
     const parquetTexture = makeSurfaceTexture('#cdad82', ['#b89772', '#decca8', '#9e7a55'], 4, 6);
-    const wallpaperTexture = makeSurfaceTexture('#f5f1eb', ['#e8e1d5', '#ffffff', '#d9cfc1'], 3, 3);
     const ceramicTexture = makeSurfaceTexture('#eae6e0', ['#ffffff', '#d5d0c8', '#f0ede8'], 4, 4);
     const doorTexture = makeSurfaceTexture('#4a3222', ['#382417', '#5e412e', '#2c1c11'], 2, 1);
 
     if (parquetTexture) parquetMat.map = parquetTexture;
-    if (wallpaperTexture) wallpaperMat.map = wallpaperTexture;
     if (ceramicTexture) ceramicMat.map = ceramicTexture;
     if (doorTexture) woodenDoorMat.map = doorTexture;
 
     parquetMat.needsUpdate = true;
-    wallpaperMat.needsUpdate = true;
     ceramicMat.needsUpdate = true;
     woodenDoorMat.needsUpdate = true;
 
@@ -358,6 +368,22 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     const addBox = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, isCollidable = true) => {
       const geom = new THREE.BoxGeometry(w, h, d);
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      villaGroup.add(mesh);
+
+      if (isCollidable) {
+        const box = new THREE.Box3().setFromObject(mesh);
+        wallBoxes.push(box);
+      }
+      return mesh;
+    };
+
+    const addWallpaperBox = (x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material, isCollidable = true) => {
+      const geom = new THREE.BoxGeometry(w, h, d);
+      applyWorldWallpaperUVs(geom, w, h, d, 92);
       const mesh = new THREE.Mesh(geom, mat);
       mesh.position.set(x, y, z);
       mesh.castShadow = true;
@@ -390,14 +416,19 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     addBox(500, 180, 1720, 4600, 360, 40, slateMat, true);
     addBox(500, 180, -1770, 4600, 360, 40, slateMat, true);
 
-    // Interior Walls (Modern Luxury Wallpaper & Kitchen Ceramic)
-    addBox(-1400, 180, 305, 24, 360, 290, wallpaperMat, true);
-    addBox(-1400, 180, -305, 24, 360, 290, wallpaperMat, true);
-    addBox(-400, 180, 1500, 2000, 360, 24, wallpaperMat, true);
-    addBox(-600, 180, -1550, 1600, 360, 24, wallpaperMat, true);
-    addBox(-400, 180, 300, 24, 360, 1200, wallpaperMat, true);
-    addBox(-500, 180, 550, 1800, 360, 24, ceramicMat, true); // Kitchen interior ceramic wall
-    addBox(-400, 180, -550, 2000, 360, 24, wallpaperMat, true);
+    // Interior Walls (Embossed Luxury Patterned Damask/Silk Wallpaper & Kitchen Ceramic)
+    addWallpaperBox(-1400, 180, 305, 24, 360, 290, imperialDamaskBundle.material, true);
+    addWallpaperBox(-1400, 180, -305, 24, 360, 290, imperialDamaskBundle.material, true);
+    addWallpaperBox(-400, 180, 1500, 2000, 360, 24, imperialDamaskBundle.material, true);
+    addWallpaperBox(-600, 180, -1550, 1600, 360, 24, palaceSilkBundle.material, true);
+    addWallpaperBox(-400, 180, 300, 24, 360, 1200, imperialDamaskBundle.material, true);
+    // Split z=550 divider so Social Lounge & Living Room get embossed wallpaper while Kitchen keeps polished ceramic
+    addWallpaperBox(-906, 180, 550, 988, 360, 24, imperialDamaskBundle.material, true);
+    addWallpaperBox(6, 180, 544, 788, 360, 12, imperialDamaskBundle.material, true);
+    addBox(6, 180, 556, 788, 360, 12, ceramicMat, true); // Kitchen interior ceramic wall
+    // Split z=-550 divider so Living Room gets imperialDamask and Master/Dressing Suites get palaceSilk
+    addWallpaperBox(-400, 180, -544, 2000, 360, 12, imperialDamaskBundle.material, true);
+    addWallpaperBox(-400, 180, -556, 2000, 360, 12, palaceSilkBundle.material, true);
     addBox(600, 180, 0, 24, 360, 3050, glassMat, true);
 
     // Swimming Pool Basin (Collidable)
@@ -520,6 +551,54 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     addStuccoMedallion(-80, 1020, 60);    // Kitchen Island Pendant
     addStuccoMedallion(-900, -1050, 74);  // Master Bedroom Ceiling Lamp
     addStuccoMedallion(100, -1050, 74);   // Dressing Suite Ceiling Lamp
+
+    // Sculpted 3D wall boiserie relief frames, dado rails, and gilded baseboards over luxury wallpaper
+    const addBoiserieBay = (cx: number, wallZ: number, dirZ: 1 | -1, bayW: number) => {
+      const zOut = wallZ + dirZ * 1.5;
+      const zGold = wallZ + dirZ * 2.4;
+      const bar = 6;
+      const yMin = 114;
+      const yMax = 324;
+      const midY = (yMin + yMax) * 0.5;
+      const hSpan = yMax - yMin;
+      // Outer sculpted stucco relief frame
+      addDetailBox(cx, yMax, zOut, bayW, bar, 3, stuccoTrimMat);
+      addDetailBox(cx, yMin, zOut, bayW, bar, 3, stuccoTrimMat);
+      addDetailBox(cx - bayW / 2 + bar / 2, midY, zOut, bar, hSpan - bar * 2, 3, stuccoTrimMat);
+      addDetailBox(cx + bayW / 2 - bar / 2, midY, zOut, bar, hSpan - bar * 2, 3, stuccoTrimMat);
+      // Inner 24K gold-leaf fillet trim
+      const innerW = bayW - 20;
+      const innerH = hSpan - 20;
+      addDetailBox(cx, midY + innerH / 2, zGold, innerW, 2.2, 2, goldLeafMat);
+      addDetailBox(cx, midY - innerH / 2, zGold, innerW, 2.2, 2, goldLeafMat);
+      addDetailBox(cx - innerW / 2 + 1, midY, zGold, 2.2, innerH, 2, goldLeafMat);
+      addDetailBox(cx + innerW / 2 - 1, midY, zGold, 2.2, innerH, 2, goldLeafMat);
+    };
+
+    const addWallDadoAndSkirting = (cx: number, wallZ: number, dirZ: 1 | -1, spanW: number) => {
+      addDetailBox(cx, 7, wallZ + dirZ * 1.8, spanW, 14, 3.6, stuccoMat);
+      addDetailBox(cx, 15, wallZ + dirZ * 2.2, spanW, 2.2, 2, goldLeafMat);
+      addDetailBox(cx, 94, wallZ + dirZ * 2.0, spanW, 5, 4, stuccoTrimMat);
+      addDetailBox(cx, 97, wallZ + dirZ * 2.4, spanW, 1.8, 2, goldLeafMat);
+    };
+
+    // Main Living Room North Wall (z=-538, facing +Z)
+    addWallDadoAndSkirting(100, -538, 1, 960);
+    for (const bx of [-260, -20, 220, 440]) addBoiserieBay(bx, -538, 1, 175);
+
+    // Master Bedroom & Dressing Suite South Wall (z=-562, facing -Z)
+    addWallDadoAndSkirting(-400, -562, -1, 1960);
+    for (const bx of [-1240, -960, -340, -60, 420]) addBoiserieBay(bx, -562, -1, 175);
+
+    // Master Bedroom North Wall (z=-1538, facing +Z)
+    addWallDadoAndSkirting(-600, -1538, 1, 1560);
+    for (const bx of [-1220, -900, -580, -260, 40]) addBoiserieBay(bx, -1538, 1, 180);
+
+    // Social Lounge North Wall (z=562, facing +Z) & South Wall (z=1488, facing -Z)
+    addWallDadoAndSkirting(-906, 562, 1, 960);
+    for (const bx of [-1220, -990, -560]) addBoiserieBay(bx, 562, 1, 165);
+    addWallDadoAndSkirting(-400, 1488, -1, 1960);
+    for (const bx of [-1220, -920, -600, -220, 100, 420]) addBoiserieBay(bx, 1488, -1, 185);
 
     // Architectural wall panel rhythm and stone skirting.
     for (const z of [-1280,-920,-560,-200,160,520,880,1240]) {
@@ -1462,11 +1541,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           scene.background.setHex(0x060913);
           ambientLight.intensity = 0.28;
           sunLight.intensity = 0.35;
+          scene.environmentIntensity = 0.35;
           coveGlowMat.emissiveIntensity = 1.45;
         } else {
           scene.background.setHex(0xc8d1d2);
           ambientLight.intensity = 0.65;
           sunLight.intensity = 2.1;
+          scene.environmentIntensity = 0.85;
           coveGlowMat.emissiveIntensity = 0.45;
         }
       }
@@ -1530,6 +1611,15 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       canvas.removeEventListener('pointercancel', releaseTouchPointer);
       canvas.removeEventListener('lostpointercapture', releaseTouchPointer);
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+      envTexture.dispose();
+      for (const tex of [...imperialDamaskBundle.textures, ...palaceSilkBundle.textures]) {
+        tex.dispose();
+      }
+      imperialDamaskBundle.material.dispose();
+      palaceSilkBundle.material.dispose();
+      parquetTexture?.dispose();
+      ceramicTexture?.dispose();
+      doorTexture?.dispose();
       renderer.dispose();
       if (container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
