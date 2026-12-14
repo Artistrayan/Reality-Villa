@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { Camera, Moon, Sun, RotateCcw, RotateCw, Move, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
+import { Camera, Moon, Sun, RotateCcw, RotateCw, Move, Hand, Check, PackageOpen, MousePointerClick, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
 
 interface Villa3DViewerProps {
@@ -38,6 +38,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const [selectedFurnitureName, setSelectedFurnitureName] = useState<string | null>(null);
   const [selectedDoorName, setSelectedDoorName] = useState<string | null>(null);
   const [selectedFurnitureScale, setSelectedFurnitureScale] = useState(100);
+  const [showObjectActions, setShowObjectActions] = useState(false);
+  const [showMoveActions, setShowMoveActions] = useState(false);
+  const editSnapshotRef = useRef<{ prop: InteractivePropItem; position: THREE.Vector3; rotationY: number; scale: THREE.Vector3 } | null>(null);
   const arrangeModeRef = useRef(false);
   const selectedPropRef = useRef<InteractivePropItem | null>(null);
   const selectedDoorRef = useRef<{ name: string; pos: number[]; isOpen: boolean; box: THREE.Box3; mesh: THREE.Mesh } | null>(null);
@@ -144,7 +147,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       return;
     }
     prop.box.copy(candidate);
-    saveFurnitureLayout();
+    if (!arrangeModeRef.current) saveFurnitureLayout();
     showFeedback(`Rotated ${prop.name}`);
   };
 
@@ -165,7 +168,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     }
     prop.box.copy(candidate);
     setSelectedFurnitureScale(Math.round(ratio * 100));
-    saveFurnitureLayout();
+    if (!arrangeModeRef.current) saveFurnitureLayout();
   };
 
   const resetSelectedFurnitureSize = () => {
@@ -184,7 +187,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     }
     prop.box.copy(candidate);
     setSelectedFurnitureScale(100);
-    saveFurnitureLayout();
+    if (!arrangeModeRef.current) saveFurnitureLayout();
   };
 
   const resetFurnitureLayout = () => {
@@ -723,6 +726,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (hitDoor) {
         selectedPropRef.current = null;
         selectedDoorRef.current = hitDoor;
+        setShowObjectActions(true);
+        setShowMoveActions(false);
+        editSnapshotRef.current = null;
         setSelectedFurnitureName(null);
         setSelectedDoorName(hitDoor.name);
         arrangeModeRef.current = false;
@@ -733,6 +739,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (!hitProp) {
         selectedPropRef.current = null;
         selectedDoorRef.current = null;
+        setShowObjectActions(false);
+        setShowMoveActions(false);
+        editSnapshotRef.current = null;
         setSelectedFurnitureName(null);
         setSelectedDoorName(null);
         arrangeModeRef.current = false;
@@ -743,6 +752,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (selectedPropRef.current !== hitProp) {
         selectedPropRef.current = hitProp;
         selectedDoorRef.current = null;
+        setShowObjectActions(true);
+        setShowMoveActions(false);
+        editSnapshotRef.current = null;
         setSelectedFurnitureName(hitProp.name);
         setSelectedDoorName(null);
         setSelectedFurnitureScale(Math.round((hitProp.mesh.scale.x / (hitProp.initialScale.x || 1)) * 100));
@@ -753,7 +765,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
 
       if (!arrangeModeRef.current) {
-        showFeedback(`${hitProp.name} selected. Use its object menu to move or adjust it.`);
+        setShowObjectActions(true);
+        showFeedback(`${hitProp.name} selected.`);
         return;
       }
 
@@ -880,8 +893,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       } else {
         drag.prop.box.copy(candidate);
         drag.prop.pos = [drag.prop.mesh.position.x, drag.prop.mesh.position.y, drag.prop.mesh.position.z];
-        saveFurnitureLayout();
-        showFeedback(`Saved new position for ${drag.prop.name}`);
+        showFeedback(`Position adjusted for ${drag.prop.name}. Confirm to save.`);
       }
       try { canvas.releasePointerCapture(event.pointerId); } catch { /* Capture may already be released. */ }
     };
@@ -1313,46 +1325,85 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       )}
 
       <div ref={containerRef} className="flex-1 relative cursor-crosshair touch-none overscroll-contain" style={{ touchAction: 'none' }}>
-        {(selectedFurnitureName || selectedDoorName) && (
-          <div className="absolute top-2 left-2 right-2 z-40 rounded-xl border border-amber-400/40 bg-slate-950/90 px-2.5 py-2 shadow-xl backdrop-blur-md sm:left-4 sm:right-auto sm:max-w-md" onPointerDown={(event) => event.stopPropagation()}>
-            <div className="mb-1.5 flex min-w-0 items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-amber-300">{selectedFurnitureName || selectedDoorName}</span>
-              <button type="button" aria-label="Close controls" onClick={() => {
-                selectedPropRef.current = null;
-                selectedDoorRef.current = null;
-                arrangeModeRef.current = false;
-                setIsArrangeMode(false);
-                setSelectedFurnitureName(null);
-                setSelectedDoorName(null);
-              }} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-200"><X className="h-4 w-4" /></button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedDoorName && (
-                <button type="button" onClick={toggleSelectedDoor} className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px]">{selectedDoorRef.current?.isOpen ? 'Close door' : 'Open door'}</button>
-              )}
-              {selectedFurnitureName && (
-                <>
-                  <button type="button" onClick={() => {
-                    const next = !arrangeModeRef.current;
-                    arrangeModeRef.current = next;
-                    if (next) {
-                      arrangeCameraRef.current.yaw = stateRef.current.yaw;
-                      arrangeCameraRef.current.pitch = 0.62;
-                      arrangeCameraRef.current.distance = 1150;
-                      if (document.pointerLockElement) document.exitPointerLock();
+        {showObjectActions && (selectedFurnitureName || selectedDoorName) && (
+          <div className="absolute top-3 left-1/2 z-40 -translate-x-1/2" onPointerDown={(event) => event.stopPropagation()}>
+            {!showMoveActions ? (
+              <div className="flex items-center gap-2 rounded-full border border-amber-400/45 bg-slate-950/85 p-2 shadow-xl backdrop-blur-md">
+                {selectedFurnitureName && <button type="button" aria-label="Move object" title="Move" onClick={() => {
+                  const prop = selectedPropRef.current;
+                  if (!prop) return;
+                  editSnapshotRef.current = { prop, position: prop.mesh.position.clone(), rotationY: prop.mesh.rotation.y, scale: prop.mesh.scale.clone() };
+                  setShowMoveActions(true);
+                }} className="flex h-11 w-11 items-center justify-center rounded-full border border-amber-300/50 bg-amber-500 text-slate-950 shadow-lg"><Move className="h-5 w-5" /></button>}
+                <button type="button" aria-label="Use object" title="Use" onClick={() => {
+                  if (selectedDoorRef.current) { toggleSelectedDoor(); return; }
+                  const prop = selectedPropRef.current;
+                  if (!prop) return;
+                  prop.isActivated = !prop.isActivated;
+                  prop.mesh.traverse((node) => {
+                    if (!(node instanceof THREE.Mesh)) return;
+                    const materials = Array.isArray(node.material) ? node.material : [node.material];
+                    for (const material of materials) if (material instanceof THREE.MeshStandardMaterial && prop.name.toLowerCase().includes('television')) {
+                      material.emissive.setHex(prop.isActivated ? 0x244b78 : 0x050505);
+                      material.emissiveIntensity = prop.isActivated ? 1.8 : 0.15;
                     }
-                    setIsArrangeMode(next);
-                    showFeedback(next ? `Move mode enabled for ${selectedFurnitureName}` : `Move mode closed for ${selectedFurnitureName}`);
-                  }} className={`rounded-md border px-2.5 py-1.5 text-[11px] ${isArrangeMode ? 'border-amber-300 bg-amber-500 text-slate-950' : 'border-slate-700 bg-slate-800 text-slate-100'}`}>{isArrangeMode ? 'Done' : 'Move'}</button>
-                  <button type="button" aria-label="Rotate left 15 degrees" onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="flex h-8 w-9 items-center justify-center rounded-md border border-slate-700 bg-slate-800"><RotateCcw className="h-4 w-4" /></button>
-                  <button type="button" aria-label="Rotate right 15 degrees" onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="flex h-8 w-9 items-center justify-center rounded-md border border-slate-700 bg-slate-800"><RotateCw className="h-4 w-4" /></button>
-                  <button type="button" aria-label="Decrease size" onClick={() => resizeSelectedFurniture(0.9)} className="h-8 rounded-md border border-slate-700 bg-slate-800 px-2 text-xs">−</button>
-                  <span className="min-w-9 text-center text-[11px] tabular-nums text-amber-200">{selectedFurnitureScale}%</span>
-                  <button type="button" aria-label="Increase size" onClick={() => resizeSelectedFurniture(1.1)} className="h-8 rounded-md border border-slate-700 bg-slate-800 px-2 text-xs">+</button>
-                  <button type="button" aria-label="Reset size" onClick={resetSelectedFurnitureSize} className="flex h-8 w-9 items-center justify-center rounded-md border border-slate-700 bg-slate-800"><RotateCcw className="h-3.5 w-3.5" /></button>
-                </>
-              )}
-            </div>
+                  });
+                  showFeedback(`${prop.name}: ${prop.isActivated ? 'Activated' : 'Deactivated'}`);
+                }} className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-500 bg-slate-800 text-white shadow-lg"><MousePointerClick className="h-5 w-5" /></button>
+                <button type="button" aria-label="Dismiss selection" title="Close" onClick={() => {
+                  selectedPropRef.current = null; selectedDoorRef.current = null;
+                  setShowObjectActions(false); setShowMoveActions(false);
+                  setSelectedFurnitureName(null); setSelectedDoorName(null);
+                }} className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-600 bg-slate-900 text-slate-200"><X className="h-5 w-5" /></button>
+              </div>
+            ) : (
+              <div className="flex max-w-[calc(100vw-20px)] flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-amber-400/45 bg-slate-950/90 p-2 shadow-xl backdrop-blur-md">
+                <button type="button" title="Pick up / move" aria-label="Pick up object" onClick={() => {
+                  const next = !arrangeModeRef.current;
+                  arrangeModeRef.current = next;
+                  if (next) {
+                    arrangeCameraRef.current.yaw = stateRef.current.yaw;
+                    arrangeCameraRef.current.pitch = 0.62;
+                    arrangeCameraRef.current.distance = 1150;
+                    if (document.pointerLockElement) document.exitPointerLock();
+                  }
+                  setIsArrangeMode(next);
+                  showFeedback(next ? 'Touch and drag the selected object.' : 'Movement paused.');
+                }} className={`flex h-10 w-10 items-center justify-center rounded-xl border ${isArrangeMode ? 'border-amber-300 bg-amber-500 text-slate-950' : 'border-slate-700 bg-slate-800 text-white'}`}><Hand className="h-5 w-5" /></button>
+                <button type="button" title="Put down" aria-label="Put down object" onClick={() => {
+                  arrangeModeRef.current = false; setIsArrangeMode(false);
+                  const prop = selectedPropRef.current;
+                  if (prop) { prop.mesh.updateMatrixWorld(true); prop.box.setFromObject(prop.mesh); prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z]; }
+                }} className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-white"><PackageOpen className="h-5 w-5" /></button>
+                <button type="button" title="Rotate left" aria-label="Rotate left" onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-800"><RotateCcw className="h-4 w-4" /></button>
+                <button type="button" title="Rotate right" aria-label="Rotate right" onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-700 bg-slate-800"><RotateCw className="h-4 w-4" /></button>
+                <button type="button" title="Decrease size" aria-label="Decrease size" onClick={() => resizeSelectedFurniture(0.9)} className="h-10 rounded-xl border border-slate-700 bg-slate-800 px-3 text-lg">−</button>
+                <span className="min-w-9 text-center text-[11px] tabular-nums text-amber-200">{selectedFurnitureScale}%</span>
+                <button type="button" title="Increase size" aria-label="Increase size" onClick={() => resizeSelectedFurniture(1.1)} className="h-10 rounded-xl border border-slate-700 bg-slate-800 px-3 text-lg">+</button>
+                <button type="button" title="Confirm changes" aria-label="Confirm changes" onClick={() => {
+                  const prop = selectedPropRef.current;
+                  if (prop) { prop.mesh.updateMatrixWorld(true); prop.box.setFromObject(prop.mesh); prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z]; saveFurnitureLayout(); }
+                  editSnapshotRef.current = null; arrangeModeRef.current = false;
+                  setIsArrangeMode(false); setShowMoveActions(false);
+                  showFeedback('Object changes saved on this device.');
+                }} className="flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-400/60 bg-emerald-600 text-white"><Check className="h-5 w-5" /></button>
+                <button type="button" title="Cancel changes" aria-label="Cancel changes" onClick={() => {
+                  const snapshot = editSnapshotRef.current;
+                  if (snapshot) {
+                    snapshot.prop.mesh.position.copy(snapshot.position);
+                    snapshot.prop.mesh.rotation.y = snapshot.rotationY;
+                    snapshot.prop.mesh.scale.copy(snapshot.scale);
+                    snapshot.prop.mesh.updateMatrixWorld(true);
+                    snapshot.prop.box.setFromObject(snapshot.prop.mesh);
+                    snapshot.prop.pos = [snapshot.prop.mesh.position.x, snapshot.prop.mesh.position.y, snapshot.prop.mesh.position.z];
+                    setSelectedFurnitureScale(Math.round((snapshot.prop.mesh.scale.x / (snapshot.prop.initialScale.x || 1)) * 100));
+                  }
+                  editSnapshotRef.current = null; arrangeModeRef.current = false;
+                  setIsArrangeMode(false); setShowMoveActions(false);
+                  showFeedback('Changes cancelled.');
+                }} className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-400/60 bg-rose-950 text-rose-200"><X className="h-5 w-5" /></button>
+              </div>
+            )}
           </div>
         )}
         {!isArrangeMode && !isPointerLocked && !isTouchDevice && (
