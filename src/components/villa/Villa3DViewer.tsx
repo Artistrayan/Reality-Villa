@@ -713,6 +713,23 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         if (hitProp || hitDoor) break;
       }
 
+      // Imported GLB meshes can have small gaps between child meshes. If the
+      // precise triangle ray misses, use the continuously refreshed world AABB
+      // as a forgiving touch target and choose the nearest intersected object.
+      if (!hitProp && !hitDoor) {
+        let nearestDistance = Number.POSITIVE_INFINITY;
+        const hitPoint = new THREE.Vector3();
+        for (const prop of propsRef.current) {
+          const point = furnitureRaycaster.ray.intersectBox(prop.box, hitPoint);
+          if (!point) continue;
+          const distance = furnitureRaycaster.ray.origin.distanceTo(point);
+          if (distance < nearestDistance) {
+            nearestDistance = distance;
+            hitProp = prop;
+          }
+        }
+      }
+
       if (!hitProp && !hitDoor) return;
       // Only consume the pointer after a real scene object has been hit. Empty
       // space remains available to the camera-look handler on touch screens.
