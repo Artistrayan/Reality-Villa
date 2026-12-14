@@ -1314,14 +1314,21 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
       <div ref={containerRef} className="flex-1 relative cursor-crosshair touch-none overscroll-contain" style={{ touchAction: 'none' }}>
         {(selectedFurnitureName || selectedDoorName) && (
-          <div className="absolute top-4 left-4 right-4 z-40 max-w-xl rounded-2xl border border-amber-400/50 bg-slate-950/90 p-3 shadow-2xl backdrop-blur-md" onPointerDown={(event) => event.stopPropagation()}>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="mr-auto min-w-0">
-                <div className="text-xs font-bold uppercase tracking-wider text-amber-300">Object Controls</div>
-                <div className="max-w-[230px] truncate text-[11px] text-slate-300">{selectedFurnitureName || selectedDoorName}</div>
-              </div>
+          <div className="absolute top-2 left-2 right-2 z-40 rounded-xl border border-amber-400/40 bg-slate-950/90 px-2.5 py-2 shadow-xl backdrop-blur-md sm:left-4 sm:right-auto sm:max-w-md" onPointerDown={(event) => event.stopPropagation()}>
+            <div className="mb-1.5 flex min-w-0 items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-amber-300">{selectedFurnitureName || selectedDoorName}</span>
+              <button type="button" aria-label="Close controls" onClick={() => {
+                selectedPropRef.current = null;
+                selectedDoorRef.current = null;
+                arrangeModeRef.current = false;
+                setIsArrangeMode(false);
+                setSelectedFurnitureName(null);
+                setSelectedDoorName(null);
+              }} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-slate-700 bg-slate-800 text-slate-200"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               {selectedDoorName && (
-                <button type="button" onClick={toggleSelectedDoor} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">{selectedDoorRef.current?.isOpen ? 'Close door' : 'Open door'}</button>
+                <button type="button" onClick={toggleSelectedDoor} className="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-[11px]">{selectedDoorRef.current?.isOpen ? 'Close door' : 'Open door'}</button>
               )}
               {selectedFurnitureName && (
                 <>
@@ -1336,25 +1343,16 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
                     }
                     setIsArrangeMode(next);
                     showFeedback(next ? `Move mode enabled for ${selectedFurnitureName}` : `Move mode closed for ${selectedFurnitureName}`);
-                  }} className={`rounded-lg border px-3 py-2 text-xs ${isArrangeMode ? 'border-amber-300 bg-amber-500 text-slate-950' : 'border-slate-600 bg-slate-800'}`}>{isArrangeMode ? 'Finish Move' : 'Move'}</button>
-                  <button type="button" onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs"><RotateCcw className="mr-1 inline h-3.5 w-3.5" />−15°</button>
-                  <button type="button" onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs"><RotateCw className="mr-1 inline h-3.5 w-3.5" />+15°</button>
-                  <button type="button" onClick={() => resizeSelectedFurniture(0.9)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Size −</button>
-                  <span className="min-w-10 text-center text-xs text-amber-200">{selectedFurnitureScale}%</span>
-                  <button type="button" onClick={() => resizeSelectedFurniture(1.1)} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Size +</button>
-                  <button type="button" onClick={resetSelectedFurnitureSize} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Reset Size</button>
+                  }} className={`rounded-md border px-2.5 py-1.5 text-[11px] ${isArrangeMode ? 'border-amber-300 bg-amber-500 text-slate-950' : 'border-slate-700 bg-slate-800 text-slate-100'}`}>{isArrangeMode ? 'Done' : 'Move'}</button>
+                  <button type="button" aria-label="Rotate left 15 degrees" onClick={() => rotateSelectedFurniture(-Math.PI / 12)} className="flex h-8 w-9 items-center justify-center rounded-md border border-slate-700 bg-slate-800"><RotateCcw className="h-4 w-4" /></button>
+                  <button type="button" aria-label="Rotate right 15 degrees" onClick={() => rotateSelectedFurniture(Math.PI / 12)} className="flex h-8 w-9 items-center justify-center rounded-md border border-slate-700 bg-slate-800"><RotateCw className="h-4 w-4" /></button>
+                  <button type="button" aria-label="Decrease size" onClick={() => resizeSelectedFurniture(0.9)} className="h-8 rounded-md border border-slate-700 bg-slate-800 px-2 text-xs">−</button>
+                  <span className="min-w-9 text-center text-[11px] tabular-nums text-amber-200">{selectedFurnitureScale}%</span>
+                  <button type="button" aria-label="Increase size" onClick={() => resizeSelectedFurniture(1.1)} className="h-8 rounded-md border border-slate-700 bg-slate-800 px-2 text-xs">+</button>
+                  <button type="button" aria-label="Reset size" onClick={resetSelectedFurnitureSize} className="flex h-8 w-9 items-center justify-center rounded-md border border-slate-700 bg-slate-800"><RotateCcw className="h-3.5 w-3.5" /></button>
                 </>
               )}
-              <button type="button" onClick={() => {
-                selectedPropRef.current = null;
-                selectedDoorRef.current = null;
-                arrangeModeRef.current = false;
-                setIsArrangeMode(false);
-                setSelectedFurnitureName(null);
-                setSelectedDoorName(null);
-              }} className="rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-xs">Close</button>
             </div>
-            {selectedFurnitureName && <div className="mt-2 text-[10px] leading-4 text-slate-400">Each selected asset has its own controls. Enable Move, then drag the selected item. Position, rotation and size are saved in this browser.</div>}
           </div>
         )}
         {!isArrangeMode && !isPointerLocked && !isTouchDevice && (
