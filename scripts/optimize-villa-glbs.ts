@@ -37,7 +37,7 @@ async function downloadAndStore(url: string): Promise<void> {
   const cached = previous?.assets[url];
   if (cached) {
     try {
-      const cachedPath = new URL(cached.path, outputDir);
+      const cachedPath = new URL(cached.path.split('/').at(-1)!, outputDir);
       const cachedStat = await stat(cachedPath);
       if (cachedStat.size === cached.storedBytes) {
         assets[url] = cached;
