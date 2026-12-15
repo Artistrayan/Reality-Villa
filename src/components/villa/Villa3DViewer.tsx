@@ -664,6 +664,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (prop && (selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop)) return;
 
       streamedFurniture.delete(name);
+      scheduledFurniture.delete(name);
       villaGroup.remove(model);
       if (prop) {
         propsRef.current = propsRef.current.filter((entry) => entry !== prop);
