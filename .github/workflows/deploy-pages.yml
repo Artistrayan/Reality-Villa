@@ -36,6 +36,15 @@ jobs:
       - name: Run Core and application tests
         run: bun run test
 
+      - name: Restore losslessly compressed villa GLB cache
+        uses: actions/cache@v4
+        with:
+          path: public/optimized-glbs
+          key: villa-glb-gzip-${{ hashFiles('src/components/villa/villaFurnishingsCatalog.ts', 'scripts/optimize-villa-glbs.ts') }}
+
+      - name: Download and losslessly compress villa GLB assets
+        run: bun scripts/optimize-villa-glbs.ts
+
       - name: Build static Web Client for GitHub Pages subpath
         env:
           VITE_BASE_PATH: "/${{ github.event.repository.name }}/"
