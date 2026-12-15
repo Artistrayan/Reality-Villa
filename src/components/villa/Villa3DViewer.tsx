@@ -693,16 +693,25 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
     };
 
-    const updateFurnitureStreaming = (playerPosition: THREE.Vector3) => {
+    const updateFurnitureStreaming = (playerPosition: THREE.Vector3, camera: THREE.PerspectiveCamera) => {
+      camera.updateMatrixWorld(true);
+      const viewProjection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      const cameraFrustum = new THREE.Frustum().setFromProjectionMatrix(viewProjection);
+      const placementInView = (position: THREE.Vector3, radius = 260) =>
+        cameraFrustum.intersectsSphere(new THREE.Sphere(position, radius));
+
       for (const [name, model] of [...streamedFurniture]) {
         const prop = propsRef.current.find((entry) => entry.name === name);
         const position = prop?.mesh.position ?? model.position;
         const distance = Math.hypot(position.x - playerPosition.x, position.z - playerPosition.z);
-        if (distance > FURNITURE_UNLOAD_RADIUS) {
+        model.updateMatrixWorld(true);
+        const modelBounds = new THREE.Box3().setFromObject(model);
+        const inCameraView = !modelBounds.isEmpty() && cameraFrustum.intersectsBox(modelBounds);
+        if (distance > FURNITURE_UNLOAD_RADIUS && !inCameraView) {
           unloadFurniture(name, model);
           continue;
         }
-        model.visible = distance <= FURNITURE_VISIBLE_RADIUS || selectedPropRef.current === prop;
+        model.visible = distance <= FURNITURE_VISIBLE_RADIUS || inCameraView || selectedPropRef.current === prop;
       }
 
       pendingFurniture.sort((a, b) => {
@@ -712,10 +721,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       });
 
       while (furnitureLoadsInFlight < 2 && pendingFurniture.length > 0) {
-        const next = pendingFurniture[0];
-        const distance = Math.hypot(next.pos[0] - playerPosition.x, next.pos[2] - playerPosition.z);
-        if (distance > FURNITURE_LOAD_RADIUS) break;
-        pendingFurniture.shift();
+        const eligibleIndex = pendingFurniture.findIndex((spec) => {
+          const distance = Math.hypot(spec.pos[0] - playerPosition.x, spec.pos[2] - playerPosition.z);
+          return distance <= FURNITURE_LOAD_RADIUS ||
+            placementInView(new THREE.Vector3(spec.pos[0], spec.pos[1] + 100, spec.pos[2]));
+        });
+        if (eligibleIndex < 0) break;
+        const [next] = pendingFurniture.splice(eligibleIndex, 1);
         if (scheduledFurniture.has(next.name)) continue;
         scheduledFurniture.add(next.name);
         furnitureLoadsInFlight++;
@@ -1296,8 +1308,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       st.pos.z = Math.max(-1700, Math.min(1600, st.pos.z));
       st.pos.y = getVillaFloorElevation(st.pos.x, st.pos.z, st.pos.y);
 
-      updateFurnitureStreaming(st.pos);
-
       setActiveZoneName(getVillaZoneName(st.pos.x, st.pos.y, st.pos.z));
 
       if (scene.background instanceof THREE.Color) {
@@ -1344,6 +1354,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         Math.cos(st.yaw) * Math.cos(st.pitch) * 500
       ));
       camera.lookAt(lookTarget);
+      updateFurnitureStreaming(st.pos, camera);
 
       renderer.render(scene, camera);
     };
