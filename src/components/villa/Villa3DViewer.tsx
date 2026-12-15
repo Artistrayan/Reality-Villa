@@ -441,17 +441,61 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     gltfLoader.setCrossOrigin('anonymous');
     const glbTemplateCache = new Map<string, Promise<THREE.Group>>();
 
+    type OptimizedVillaAsset = { path: string; compression: 'gzip' | 'none' };
+    let optimizedAssetManifestPromise: Promise<Record<string, OptimizedVillaAsset>> | null = null;
+
+    const loadGlbFromOriginalUrl = (url: string): Promise<THREE.Group> =>
+      new Promise<THREE.Group>((resolve, reject) => {
+        gltfLoader.load(
+          url,
+          (gltf) => resolve(gltf.scene),
+          undefined,
+          (err) => reject(err)
+        );
+      });
+
+    const loadGlbFromOptimizedAsset = async (url: string): Promise<THREE.Group> => {
+      if (!optimizedAssetManifestPromise) {
+        optimizedAssetManifestPromise = fetch(`${import.meta.env.BASE_URL}optimized-glbs/manifest.json`)
+          .then(async (response) => {
+            if (!response.ok) return {};
+            const manifest = await response.json() as { assets?: Record<string, OptimizedVillaAsset> };
+            return manifest.assets ?? {};
+          })
+          .catch(() => ({}));
+      }
+
+      const manifest = await optimizedAssetManifestPromise;
+      const asset = manifest[url];
+      if (asset) {
+        try {
+          const response = await fetch(`${import.meta.env.BASE_URL}${asset.path}`, { cache: 'force-cache' });
+          if (!response.ok) throw new Error(`Optimized GLB request failed: HTTP ${response.status}`);
+          let binary = await response.arrayBuffer();
+
+          if (asset.compression === 'gzip') {
+            if (typeof DecompressionStream === 'undefined') {
+              throw new Error('This browser does not support native gzip decompression.');
+            }
+            const decompressed = new Blob([binary]).stream().pipeThrough(new DecompressionStream('gzip'));
+            binary = await new Response(decompressed).arrayBuffer();
+          }
+
+          return await new Promise<THREE.Group>((resolve, reject) => {
+            gltfLoader.parse(binary, '', (gltf) => resolve(gltf.scene), reject);
+          });
+        } catch (error) {
+          console.warn('[Reality Villa] Lossless local GLB unavailable; falling back to original asset:', error);
+        }
+      }
+
+      return loadGlbFromOriginalUrl(url);
+    };
+
     const loadGlbClone = (url: string): Promise<THREE.Group> => {
       let cached = glbTemplateCache.get(url);
       if (!cached) {
-        cached = new Promise<THREE.Group>((resolve, reject) => {
-          gltfLoader.load(
-            url,
-            (gltf) => resolve(gltf.scene),
-            undefined,
-            (err) => reject(err)
-          );
-        });
+        cached = loadGlbFromOptimizedAsset(url);
         glbTemplateCache.set(url, cached);
       }
       return cached.then((tpl) => tpl.clone(true));
