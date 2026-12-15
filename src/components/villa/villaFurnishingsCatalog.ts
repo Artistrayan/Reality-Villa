@@ -36,7 +36,7 @@ export const VERIFIED_CC0_GLBS = {
   slidingWardrobe: 'https://cdn.mint.gg/owned-artifacts/1f22d971cf9c5bb55b55305665bbcd458d3ebb16399f93c171425a04c0e2db40',
   bedroomWardrobe: 'https://cdn.mint.gg/owned-artifacts/f800cbc2562e1074002cf6b9417d50d5eea37018c56906f6aefcb0bda2b5fe55',
   nightstand: 'https://cdn.mint.gg/owned-artifacts/ff99e4709ad55bde448a7edaad1b292a9e1e004c070ce97df6ef5e931b1e107a',
-  bedsideLamp: 'https://cdn.mint.gg/owned-artifacts/bd6b9b49997659bf14dd8f6aa7c39ef916826fb384be48c9b1906d3649fdd3c',
+  bedsideLamp: 'https://mint.gg/free-3d-models/download/bedside-table-lamp',
   dressingVanity: 'https://cdn.mint.gg/owned-artifacts/a98e3b16b655f4f183b9546dab0de856ecdf5306f823d27cbddbc1826fdafc64',
   vanityStool: 'https://cdn.mint.gg/owned-artifacts/c002663fa9d0ad07d55e890b118beec92310d14cdfd78a229ea6964ff90ec053',
   floorMirror: 'https://cdn.mint.gg/owned-artifacts/2e4d75742471e783f762e7104cf0b7c3bcf2774a6364eac756f98e5956f50c19',
