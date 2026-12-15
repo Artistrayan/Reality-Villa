@@ -505,6 +505,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     let activePointLightCount = 0;
     const MAX_REAL_POINT_LIGHTS = 10;
 
+    const streamedFurniture = new Map<string, THREE.Group>();
+    const scheduledFurniture = new Set<string>();
+    const pendingFurniture: VillaPlacementSpec[] = [];
+    let furnitureLoadsInFlight = 0;
+    const FURNITURE_LOAD_RADIUS = 1050;
+    const FURNITURE_VISIBLE_RADIUS = 1320;
+
     const loadRealFurniture = (spec: VillaPlacementSpec) => {
       const mountType = spec.mountType ?? 'floor';
       const collidable = spec.collidable ?? (mountType === 'floor');
@@ -579,6 +586,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
           model.updateMatrixWorld(true);
           villaGroup.add(model);
+          streamedFurniture.set(spec.name, model);
+          model.visible = stateRef.current.pos.distanceTo(new THREE.Vector3(spec.pos[0], stateRef.current.pos.y, spec.pos[2])) <= FURNITURE_VISIBLE_RADIUS;
           const worldBounds = new THREE.Box3().setFromObject(model);
 
           if (spec.lightIntensity && spec.lightIntensity > 0) {
@@ -621,9 +630,47 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         });
     };
 
-    for (const placement of buildAllVillaPlacements()) {
-      loadRealFurniture(placement);
-    }
+    pendingFurniture.push(...buildAllVillaPlacements());
+
+    const updateFurnitureStreaming = (playerPosition: THREE.Vector3) => {
+      for (const [name, model] of streamedFurniture) {
+        const prop = propsRef.current.find((entry) => entry.name === name);
+        const position = prop?.mesh.position ?? model.position;
+        const distance = Math.hypot(position.x - playerPosition.x, position.z - playerPosition.z);
+        model.visible = distance <= FURNITURE_VISIBLE_RADIUS || selectedPropRef.current === prop;
+      }
+
+      pendingFurniture.sort((a, b) => {
+        const da = Math.hypot(a.pos[0] - playerPosition.x, a.pos[2] - playerPosition.z);
+        const db = Math.hypot(b.pos[0] - playerPosition.x, b.pos[2] - playerPosition.z);
+        return da - db;
+      });
+
+      while (furnitureLoadsInFlight < 2 && pendingFurniture.length > 0) {
+        const next = pendingFurniture[0];
+        const distance = Math.hypot(next.pos[0] - playerPosition.x, next.pos[2] - playerPosition.z);
+        if (distance > FURNITURE_LOAD_RADIUS) break;
+        pendingFurniture.shift();
+        if (scheduledFurniture.has(next.name)) continue;
+        scheduledFurniture.add(next.name);
+        furnitureLoadsInFlight++;
+        loadRealFurniture(next);
+        // Each load resolves asynchronously; release the queue slot after the
+        // GLTF clone has either registered or failed.
+        const waitForRegistration = () => {
+          const startedAt = performance.now();
+          const poll = () => {
+            if (streamedFurniture.has(next.name) || performance.now() - startedAt > 65000) {
+              furnitureLoadsInFlight = Math.max(0, furnitureLoadsInFlight - 1);
+              return;
+            }
+            window.setTimeout(poll, 80);
+          };
+          poll();
+        };
+        waitForRegistration();
+      }
+    };
 
     // 5. Real Animated 3D GLB Doors Fitted Into Wall Cutouts & Carved Frames
     const createAnimatedGlbDoor = (rec: DoorOpeningRecord, startOpen: boolean) => {
@@ -795,6 +842,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
     const handleFurniturePointerDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
+      // The left touch control is reserved for locomotion, not object picking.
+      if (event.pointerType === 'touch' && event.clientX < canvas.getBoundingClientRect().left + canvas.getBoundingClientRect().width * 0.28) return;
 
       setFurnitureRay(event);
       const intersections = furnitureRaycaster.intersectObjects([
@@ -813,37 +862,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         if (hitProp || hitDoor) break;
       }
 
-      // Imported GLB meshes can have small gaps between child meshes. If the
-      // precise triangle ray misses, use the continuously refreshed world AABB
-      // as a forgiving touch target and choose the nearest intersected object.
-      if (!hitProp && !hitDoor) {
-        let nearestDistance = Number.POSITIVE_INFINITY;
-        const hitPoint = new THREE.Vector3();
-        for (const prop of propsRef.current) {
-          const point = furnitureRaycaster.ray.intersectBox(prop.box, hitPoint);
-          if (!point) continue;
-          const distance = furnitureRaycaster.ray.origin.distanceTo(point);
-          if (distance < nearestDistance) {
-            nearestDistance = distance;
-            hitProp = prop;
-            hitDoor = undefined;
-          }
-        }
-        for (const door of doorsRef.current) {
-          const doorBounds = door.box.isEmpty()
-            ? new THREE.Box3().setFromObject(door.mesh)
-            : door.box;
-          const point = furnitureRaycaster.ray.intersectBox(doorBounds, hitPoint);
-          if (!point) continue;
-          const distance = furnitureRaycaster.ray.origin.distanceTo(point);
-          if (distance < nearestDistance) {
-            nearestDistance = distance;
-            hitDoor = door;
-            hitProp = undefined;
-          }
-        }
-      }
-
+      // Selection is based only on an actual mesh ray hit. Broad AABB
+      // fallback is intentionally disabled because it selected nearby props
+      // while the player was moving or rotating the camera.
       if (!hitProp && !hitDoor) return;
       // Only consume the pointer after a real scene object has been hit. Empty
       // space remains available to the camera-look handler on touch screens.
@@ -1221,6 +1242,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       st.pos.x = Math.max(-1700, Math.min(2750, st.pos.x));
       st.pos.z = Math.max(-1700, Math.min(1600, st.pos.z));
       st.pos.y = getVillaFloorElevation(st.pos.x, st.pos.z, st.pos.y);
+
+      updateFurnitureStreaming(st.pos);
 
       setActiveZoneName(getVillaZoneName(st.pos.x, st.pos.y, st.pos.z));
 
