@@ -440,6 +440,28 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const gltfLoader = new GLTFLoader();
     gltfLoader.setCrossOrigin('anonymous');
     const glbTemplateCache = new Map<string, Promise<THREE.Group>>();
+    const furnitureTemplateUseCount = new Map<string, number>();
+    const furnitureAssetUrlByName = new Map<string, string>();
+
+    const disposeObjectResources = (root: THREE.Object3D) => {
+      const geometries = new Set<THREE.BufferGeometry>();
+      const materials = new Set<THREE.Material>();
+      const textures = new Set<THREE.Texture>();
+      root.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        geometries.add(node.geometry);
+        const meshMaterials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of meshMaterials) {
+          materials.add(material);
+          for (const value of Object.values(material)) {
+            if (value instanceof THREE.Texture) textures.add(value);
+          }
+        }
+      });
+      for (const geometry of geometries) geometry.dispose();
+      for (const material of materials) material.dispose();
+      for (const texture of textures) texture.dispose();
+    };
 
     type OptimizedVillaAsset = { path: string; compression: 'gzip' | 'none' };
     let optimizedAssetManifestPromise: Promise<Record<string, OptimizedVillaAsset>> | null = null;
@@ -511,6 +533,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     let furnitureLoadsInFlight = 0;
     const FURNITURE_LOAD_RADIUS = 1050;
     const FURNITURE_VISIBLE_RADIUS = 1320;
+    const FURNITURE_UNLOAD_RADIUS = 1900;
 
     const loadRealFurniture = (spec: VillaPlacementSpec): Promise<void> => {
       const mountType = spec.mountType ?? 'floor';
@@ -587,6 +610,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           model.updateMatrixWorld(true);
           villaGroup.add(model);
           streamedFurniture.set(spec.name, model);
+          furnitureAssetUrlByName.set(spec.name, spec.url);
+          furnitureTemplateUseCount.set(spec.url, (furnitureTemplateUseCount.get(spec.url) ?? 0) + 1);
           model.visible = stateRef.current.pos.distanceTo(new THREE.Vector3(spec.pos[0], stateRef.current.pos.y, spec.pos[2])) <= FURNITURE_VISIBLE_RADIUS;
           const worldBounds = new THREE.Box3().setFromObject(model);
 
@@ -632,11 +657,63 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     pendingFurniture.push(...buildAllVillaPlacements());
 
+    const unloadFurniture = (name: string, model: THREE.Group) => {
+      const prop = propsRef.current.find((entry) => entry.name === name);
+      if (prop && (selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop)) return;
+
+      streamedFurniture.delete(name);
+      villaGroup.remove(model);
+      if (prop) {
+        propsRef.current = propsRef.current.filter((entry) => entry !== prop);
+        const ownedEmitters = fixtureLightsRef.current
+          .filter((entry) => entry.emitters.length > 0 && entry.light && entry.light.parent)
+          .flatMap((entry) => entry.emitters);
+        for (const entry of fixtureLightsRef.current) {
+          if (entry.light && entry.light.parent && prop.mesh === model) scene.remove(entry.light);
+        }
+        fixtureLightsRef.current = fixtureLightsRef.current.filter((entry) => {
+          if (entry.emitters.length === 0) return true;
+          const belongsToModel = entry.emitters.some((material) => {
+            let found = false;
+            model.traverse((node) => {
+              if (node instanceof THREE.Mesh) {
+                const mats = Array.isArray(node.material) ? node.material : [node.material];
+                if (mats.includes(material)) found = true;
+              }
+            });
+            return found;
+          });
+          if (belongsToModel) entry.emitters.forEach((material) => material.dispose());
+          return !belongsToModel;
+        });
+      }
+
+      const url = furnitureAssetUrlByName.get(name);
+      furnitureAssetUrlByName.delete(name);
+      if (url) {
+        const remaining = Math.max(0, (furnitureTemplateUseCount.get(url) ?? 1) - 1);
+        if (remaining === 0) {
+          furnitureTemplateUseCount.delete(url);
+          const templatePromise = glbTemplateCache.get(url);
+          glbTemplateCache.delete(url);
+          if (templatePromise) {
+            void templatePromise.then((template) => disposeObjectResources(template)).catch(() => undefined);
+          }
+        } else {
+          furnitureTemplateUseCount.set(url, remaining);
+        }
+      }
+    };
+
     const updateFurnitureStreaming = (playerPosition: THREE.Vector3) => {
-      for (const [name, model] of streamedFurniture) {
+      for (const [name, model] of [...streamedFurniture]) {
         const prop = propsRef.current.find((entry) => entry.name === name);
         const position = prop?.mesh.position ?? model.position;
         const distance = Math.hypot(position.x - playerPosition.x, position.z - playerPosition.z);
+        if (distance > FURNITURE_UNLOAD_RADIUS) {
+          unloadFurniture(name, model);
+          continue;
+        }
         model.visible = distance <= FURNITURE_VISIBLE_RADIUS || selectedPropRef.current === prop;
       }
 
