@@ -65,7 +65,7 @@ async function downloadAndStore(url: string): Promise<void> {
       }
 
       const hash = createHash('sha256').update(url).digest('hex').slice(0, 20);
-      const compressed = gzipSync(original, { level: 9, mtime: 0 });
+      const compressed = gzipSync(original, { level: 9 });
       const useGzip = compressed.length < original.length;
       const filename = `${hash}.glb${useGzip ? '.gz' : ''}`;
       const relativePath = `optimized-glbs/${filename}`;
