@@ -43,6 +43,7 @@ interface InteractivePropItem {
 }
 
 interface FixtureLightEntry {
+  propName?: string;
   light: THREE.PointLight | null;
   group: string;
   baseIntensity: number;
@@ -625,6 +626,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
               scene.add(pointLight);
             }
             fixtureLightsRef.current.push({
+              propName: spec.name,
               light: pointLight,
               group: spec.lightGroup ?? 'all',
               baseIntensity: spec.lightIntensity,
@@ -665,26 +667,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       villaGroup.remove(model);
       if (prop) {
         propsRef.current = propsRef.current.filter((entry) => entry !== prop);
-        const ownedEmitters = fixtureLightsRef.current
-          .filter((entry) => entry.emitters.length > 0 && entry.light && entry.light.parent)
-          .flatMap((entry) => entry.emitters);
-        for (const entry of fixtureLightsRef.current) {
-          if (entry.light && entry.light.parent && prop.mesh === model) scene.remove(entry.light);
-        }
         fixtureLightsRef.current = fixtureLightsRef.current.filter((entry) => {
-          if (entry.emitters.length === 0) return true;
-          const belongsToModel = entry.emitters.some((material) => {
-            let found = false;
-            model.traverse((node) => {
-              if (node instanceof THREE.Mesh) {
-                const mats = Array.isArray(node.material) ? node.material : [node.material];
-                if (mats.includes(material)) found = true;
-              }
-            });
-            return found;
-          });
-          if (belongsToModel) entry.emitters.forEach((material) => material.dispose());
-          return !belongsToModel;
+          if (entry.propName !== name) return true;
+          if (entry.light) scene.remove(entry.light);
+          entry.emitters.forEach((material) => material.dispose());
+          return false;
         });
       }
 
