@@ -41,6 +41,8 @@ jobs:
         with:
           path: public/optimized-glbs
           key: villa-glb-gzip-${{ hashFiles('src/components/villa/villaFurnishingsCatalog.ts', 'scripts/optimize-villa-glbs.ts') }}
+          restore-keys: |
+            villa-glb-gzip-
 
       - name: Download and losslessly compress villa GLB assets
         run: bun scripts/optimize-villa-glbs.ts
