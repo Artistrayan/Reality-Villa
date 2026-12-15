@@ -512,11 +512,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const FURNITURE_LOAD_RADIUS = 1050;
     const FURNITURE_VISIBLE_RADIUS = 1320;
 
-    const loadRealFurniture = (spec: VillaPlacementSpec) => {
+    const loadRealFurniture = (spec: VillaPlacementSpec): Promise<void> => {
       const mountType = spec.mountType ?? 'floor';
       const collidable = spec.collidable ?? (mountType === 'floor');
 
-      loadGlbClone(spec.url)
+      return loadGlbClone(spec.url)
         .then((model) => {
           model.name = spec.name;
           model.scale.setScalar(spec.scale);
@@ -654,21 +654,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         if (scheduledFurniture.has(next.name)) continue;
         scheduledFurniture.add(next.name);
         furnitureLoadsInFlight++;
-        loadRealFurniture(next);
-        // Each load resolves asynchronously; release the queue slot after the
-        // GLTF clone has either registered or failed.
-        const waitForRegistration = () => {
-          const startedAt = performance.now();
-          const poll = () => {
-            if (streamedFurniture.has(next.name) || performance.now() - startedAt > 65000) {
-              furnitureLoadsInFlight = Math.max(0, furnitureLoadsInFlight - 1);
-              return;
-            }
-            window.setTimeout(poll, 80);
-          };
-          poll();
-        };
-        waitForRegistration();
+        void loadRealFurniture(next).finally(() => {
+          furnitureLoadsInFlight = Math.max(0, furnitureLoadsInFlight - 1);
+        });
       }
     };
 
