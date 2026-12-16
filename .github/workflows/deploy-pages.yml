@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           gltf-transform --version
           bun scripts/optimize-villa-glbs.ts
-          node -e "const r=require('./public/optimized-glbs/optimization-report.json'); if (!r.optimizedAssetCount) { console.error('No GLB was optimized with Meshopt or KTX2'); process.exit(1); } console.log('GPU-optimized assets:', r.optimizedAssetCount, '/', r.assetCount);"
+          node -e "const r=require('./public/optimized-glbs/optimization-report.json'); if (!r.optimizedAssetCount || !r.simplifiedLodCount) { console.error('GPU compression or genuine geometry LOD generation is missing', r); process.exit(1); } console.log('GPU-optimized variants:', r.optimizedAssetCount, '| genuinely simplified LODs:', r.simplifiedLodCount, '| source assets:', r.assetCount);"
 
       - name: Build static Web Client for GitHub Pages subpath
         env:
