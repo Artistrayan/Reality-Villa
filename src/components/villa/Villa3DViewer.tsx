@@ -1160,8 +1160,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     };
     const handleFurniturePointerDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
-      // The left touch control is reserved for locomotion, not object picking.
-      if (event.pointerType === 'touch' && event.clientX < canvas.getBoundingClientRect().left + canvas.getBoundingClientRect().width * 0.28) return;
+      // The movement and camera joysticks are separate overlay elements
+      // and capture their own pointers. Do not reserve a whole canvas side:
+      // objects remain selectable anywhere outside the visible controls.
 
       setFurnitureRay(event);
       const intersections = furnitureRaycaster.intersectObjects([
