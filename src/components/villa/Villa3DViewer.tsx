@@ -455,9 +455,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     gltfLoader.setCrossOrigin('anonymous');
     gltfLoader.setKTX2Loader(ktx2Loader);
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    type FurnitureLod = 'high' | 'medium' | 'low';
     const glbTemplateCache = new Map<string, Promise<THREE.Group>>();
     const furnitureTemplateUseCount = new Map<string, number>();
     const furnitureAssetUrlByName = new Map<string, string>();
+    const furnitureTemplateKeyByName = new Map<string, string>();
+    const furnitureLodByName = new Map<string, FurnitureLod>();
+    const furnitureLodSwitchInFlight = new Set<string>();
+    const furnitureInstanceMaterialsByName = new Map<string, THREE.Material[]>();
 
     const disposeObjectResources = (root: THREE.Object3D) => {
       const geometries = new Set<THREE.BufferGeometry>();
@@ -479,11 +484,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       for (const texture of textures) texture.dispose();
     };
 
-    type OptimizedVillaAsset = {
+    type OptimizedVillaLodAsset = {
       path: string;
       compression: 'gzip' | 'none';
       geometryCompression?: 'meshopt' | 'none';
       textureCompression?: 'ktx2-basis' | 'source';
+    };
+    type OptimizedVillaAsset = OptimizedVillaLodAsset & {
+      lods?: Record<FurnitureLod, OptimizedVillaLodAsset>;
     };
     let optimizedAssetManifestPromise: Promise<Record<string, OptimizedVillaAsset>> | null = null;
 
@@ -497,7 +505,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         );
       });
 
-    const loadGlbFromOptimizedAsset = async (url: string): Promise<THREE.Group> => {
+    const loadGlbFromOptimizedAsset = async (url: string, lod: FurnitureLod): Promise<THREE.Group> => {
       if (!optimizedAssetManifestPromise) {
         optimizedAssetManifestPromise = fetch(`${import.meta.env.BASE_URL}optimized-glbs/manifest.json`)
           .then(async (response) => {
@@ -510,9 +518,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
       const manifest = await optimizedAssetManifestPromise;
       const asset = manifest[url];
-      if (asset) {
+      const selectedAsset = asset?.lods?.[lod] ?? asset?.lods?.high ?? asset;
+      if (selectedAsset) {
         try {
-          const response = await fetch(`${import.meta.env.BASE_URL}${asset.path}`, { cache: 'force-cache' });
+          const response = await fetch(`${import.meta.env.BASE_URL}${selectedAsset.path}`, { cache: 'force-cache' });
           if (!response.ok) throw new Error(`Optimized GLB request failed: HTTP ${response.status}`);
           let binary = await response.arrayBuffer();
 
@@ -535,13 +544,115 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       return loadGlbFromOriginalUrl(url);
     };
 
-    const loadGlbClone = (url: string): Promise<THREE.Group> => {
-      let cached = glbTemplateCache.get(url);
+    const getFurnitureTemplateKey = (url: string, lod: FurnitureLod) => `${url}::${lod}`;
+
+    const loadGlbClone = (url: string, lod: FurnitureLod): Promise<THREE.Group> => {
+      const key = getFurnitureTemplateKey(url, lod);
+      let cached = glbTemplateCache.get(key);
       if (!cached) {
-        cached = loadGlbFromOptimizedAsset(url);
-        glbTemplateCache.set(url, cached);
+        cached = loadGlbFromOptimizedAsset(url, lod);
+        glbTemplateCache.set(key, cached);
       }
       return cached.then((tpl) => tpl.clone(true));
+    };
+
+    const releaseFurnitureTemplate = (key: string) => {
+      const remaining = Math.max(0, (furnitureTemplateUseCount.get(key) ?? 1) - 1);
+      if (remaining > 0) {
+        furnitureTemplateUseCount.set(key, remaining);
+        return;
+      }
+      furnitureTemplateUseCount.delete(key);
+      const templatePromise = glbTemplateCache.get(key);
+      glbTemplateCache.delete(key);
+      if (templatePromise) {
+        void templatePromise.then((template) => disposeObjectResources(template)).catch(() => undefined);
+      }
+    };
+
+    const chooseFurnitureLod = (distance: number, selected: boolean): FurnitureLod => {
+      if (selected || distance < 280) return 'high';
+      if (distance < 680) return 'medium';
+      return 'low';
+    };
+
+    const chooseFurnitureLodWithHysteresis = (current: FurnitureLod, distance: number, selected: boolean): FurnitureLod => {
+      if (selected) return 'high';
+      if (current === 'high') {
+        if (distance > 780) return 'low';
+        if (distance > 360) return 'medium';
+        return 'high';
+      }
+      if (current === 'medium') {
+        if (distance < 220) return 'high';
+        if (distance > 780) return 'low';
+        return 'medium';
+      }
+      if (distance < 220) return 'high';
+      if (distance < 560) return 'medium';
+      return 'low';
+    };
+
+    const switchFurnitureLod = (name: string, root: THREE.Group, targetLod: FurnitureLod): void => {
+      const currentLod = furnitureLodByName.get(name);
+      if (!currentLod || currentLod === targetLod || furnitureLodSwitchInFlight.has(name)) return;
+      const spec = furnitureSpecByName.get(name);
+      if (!spec) return;
+      const prop = propsRef.current.find((entry) => entry.name === name);
+      if (targetLod !== 'high' && (selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop)) return;
+
+      furnitureLodSwitchInFlight.add(name);
+      const nextTemplateKey = getFurnitureTemplateKey(spec.url, targetLod);
+      void loadGlbClone(spec.url, targetLod).then((replacement) => {
+        if (streamedFurniture.get(name) !== root) return;
+        if (targetLod !== 'high' && (selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop)) return;
+
+        replacement.position.set(0, 0, 0);
+        replacement.rotation.set(0, 0, 0);
+        replacement.scale.set(1, 1, 1);
+        const emitters: THREE.MeshStandardMaterial[] = [];
+        const instanceMaterials: THREE.Material[] = [];
+        const needsUniqueMat = Boolean(spec.lightIntensity || spec.category === 'Television');
+        replacement.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          node.castShadow = (spec.mountType ?? 'floor') === 'floor';
+          node.receiveShadow = true;
+          node.frustumCulled = true;
+          if (!needsUniqueMat) return;
+          const sourceMaterials = Array.isArray(node.material) ? node.material : [node.material];
+          const clonedMaterials = sourceMaterials.map((material) => {
+            const cloned = material.clone();
+            instanceMaterials.push(cloned);
+            if (cloned instanceof THREE.MeshStandardMaterial) emitters.push(cloned);
+            return cloned;
+          });
+          node.material = Array.isArray(node.material) ? clonedMaterials : clonedMaterials[0];
+        });
+
+        const oldTemplateKey = furnitureTemplateKeyByName.get(name);
+        const oldInstanceMaterials = furnitureInstanceMaterialsByName.get(name) ?? [];
+        root.clear();
+        root.add(replacement);
+        root.updateMatrixWorld(true);
+        const nextBounds = new THREE.Box3().setFromObject(root);
+        if (prop && !nextBounds.isEmpty()) {
+          prop.box.copy(nextBounds);
+          prop.pos = [root.position.x, root.position.y, root.position.z];
+        }
+        furnitureInstanceMaterialsByName.set(name, instanceMaterials);
+        for (const entry of fixtureLightsRef.current) {
+          if (entry.propName === name) entry.emitters = emitters;
+        }
+        furnitureTemplateUseCount.set(nextTemplateKey, (furnitureTemplateUseCount.get(nextTemplateKey) ?? 0) + 1);
+        furnitureTemplateKeyByName.set(name, nextTemplateKey);
+        furnitureLodByName.set(name, targetLod);
+        oldInstanceMaterials.forEach((material) => material.dispose());
+        if (oldTemplateKey) releaseFurnitureTemplate(oldTemplateKey);
+      }).catch((error) => {
+        console.warn(`[Reality Villa] LOD switch failed (${name} -> ${targetLod}):`, error);
+      }).finally(() => {
+        furnitureLodSwitchInFlight.delete(name);
+      });
     };
 
     // Keep simultaneous Three.js PointLights <= 14 for rock-solid WebGL shader compilation across mobile GPUs
@@ -565,7 +676,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       const mountType = spec.mountType ?? 'floor';
       const collidable = spec.collidable ?? (mountType === 'floor');
 
-      return loadGlbClone(spec.url)
+      const initialDistance = Math.hypot(
+        spec.pos[0] - stateRef.current.pos.x,
+        spec.pos[2] - stateRef.current.pos.z,
+      );
+      const initialLod = chooseFurnitureLod(initialDistance, false);
+      const templateKey = getFurnitureTemplateKey(spec.url, initialLod);
+      return loadGlbClone(spec.url, initialLod)
         .then((model) => {
           model.name = spec.name;
           model.scale.setScalar(spec.scale);
@@ -637,7 +754,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           villaGroup.add(model);
           streamedFurniture.set(spec.name, model);
           furnitureAssetUrlByName.set(spec.name, spec.url);
-          furnitureTemplateUseCount.set(spec.url, (furnitureTemplateUseCount.get(spec.url) ?? 0) + 1);
+          furnitureTemplateKeyByName.set(spec.name, templateKey);
+          furnitureLodByName.set(spec.name, initialLod);
+          furnitureTemplateUseCount.set(templateKey, (furnitureTemplateUseCount.get(templateKey) ?? 0) + 1);
           model.visible = stateRef.current.pos.distanceTo(new THREE.Vector3(spec.pos[0], stateRef.current.pos.y, spec.pos[2])) <= FURNITURE_VISIBLE_RADIUS;
           const worldBounds = new THREE.Box3().setFromObject(model);
 
@@ -721,17 +840,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       const url = furnitureAssetUrlByName.get(name);
       furnitureAssetUrlByName.delete(name);
       if (url) {
-        const remaining = Math.max(0, (furnitureTemplateUseCount.get(url) ?? 1) - 1);
-        if (remaining === 0) {
-          furnitureTemplateUseCount.delete(url);
-          const templatePromise = glbTemplateCache.get(url);
-          glbTemplateCache.delete(url);
-          if (templatePromise) {
-            void templatePromise.then((template) => disposeObjectResources(template)).catch(() => undefined);
-          }
-        } else {
-          furnitureTemplateUseCount.set(url, remaining);
-        }
+        const templateKey = furnitureTemplateKeyByName.get(name) ?? getFurnitureTemplateKey(url, furnitureLodByName.get(name) ?? 'high');
+        furnitureTemplateKeyByName.delete(name);
+        furnitureLodByName.delete(name);
+        releaseFurnitureTemplate(templateKey);
+        furnitureInstanceMaterialsByName.get(name)?.forEach((material) => material.dispose());
+        furnitureInstanceMaterialsByName.delete(name);
       }
     };
 
@@ -758,6 +872,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           continue;
         }
         model.visible = distance <= FURNITURE_VISIBLE_RADIUS || inCameraView || isSelected;
+        const currentLod = furnitureLodByName.get(name);
+        if (currentLod) {
+          const targetLod = chooseFurnitureLodWithHysteresis(currentLod, distance, isSelected);
+          if (targetLod !== currentLod) switchFurnitureLod(name, model, targetLod);
+        }
       }
 
       pendingFurniture.sort((a, b) => {
