@@ -1,6 +1,8 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Camera, Moon, Sun, RotateCcw, RotateCw, Move, Hand, Check, PackageOpen, MousePointerClick, Footprints, Sparkles, Navigation, X, MousePointer, Clock } from 'lucide-react';
 import { VillaZoneId } from '../../../shared/types/world.ts';
@@ -445,9 +447,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       });
     }
 
-    // 4. Cached CC0 GLB Asset Loader (downloads each unique GLB only once & clones GPU geometries)
+    // 4. GPU-aware GLB loader: KTX2/Basis textures and Meshopt geometry are decoded by official Three.js decoders.
+    const ktx2Loader = new KTX2Loader()
+      .setTranscoderPath(`${import.meta.env.BASE_URL}basis/`)
+      .detectSupport(renderer);
     const gltfLoader = new GLTFLoader();
     gltfLoader.setCrossOrigin('anonymous');
+    gltfLoader.setKTX2Loader(ktx2Loader);
+    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
     const glbTemplateCache = new Map<string, Promise<THREE.Group>>();
     const furnitureTemplateUseCount = new Map<string, number>();
     const furnitureAssetUrlByName = new Map<string, string>();
@@ -472,7 +479,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       for (const texture of textures) texture.dispose();
     };
 
-    type OptimizedVillaAsset = { path: string; compression: 'gzip' | 'none' };
+    type OptimizedVillaAsset = {
+      path: string;
+      compression: 'gzip' | 'none';
+      geometryCompression?: 'meshopt' | 'none';
+      textureCompression?: 'ktx2-basis' | 'source';
+    };
     let optimizedAssetManifestPromise: Promise<Record<string, OptimizedVillaAsset>> | null = null;
 
     const loadGlbFromOriginalUrl = (url: string): Promise<THREE.Group> =>
@@ -1267,6 +1279,18 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     let animationFrameId: number;
     const clock = new THREE.Clock();
+    let lastDiagnosticsAt = 0;
+    const handleWebGLContextLost = (event: Event) => {
+      event.preventDefault();
+      console.error('[Reality Villa] WebGL context lost. Current resident assets:', streamedFurniture.size);
+      showFeedback('فشار گرافیکی زیاد شد؛ مرورگر در حال بازیابی گرافیک است.');
+    };
+    const handleWebGLContextRestored = () => {
+      console.info('[Reality Villa] WebGL context restored.');
+      showFeedback('گرافیک بازیابی شد. اگر تصویر کامل نیست، صفحه را دوباره بارگذاری کنید.');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleWebGLContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', handleWebGLContextRestored, false);
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
@@ -1388,6 +1412,20 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       camera.lookAt(lookTarget);
       updateFurnitureStreaming(st.pos, camera, elapsed);
 
+      // Sample actual renderer residency/render pressure for field diagnostics without allocating per-frame objects.
+      if (elapsed - lastDiagnosticsAt >= 8) {
+        lastDiagnosticsAt = elapsed;
+        console.info('[Reality Villa] WebGL residency', {
+          furniture: streamedFurniture.size,
+          queued: pendingFurniture.length,
+          loading: furnitureLoadsInFlight,
+          geometries: renderer.info.memory.geometries,
+          textures: renderer.info.memory.textures,
+          drawCalls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+        });
+      }
+
       // Stop submitting GPU work while the page is backgrounded.
       if (document.visibilityState === 'visible') {
         renderer.render(scene, camera);
@@ -1430,6 +1468,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       canvas.removeEventListener('pointercancel', releaseTouchPointer);
       canvas.removeEventListener('lostpointercapture', releaseTouchPointer);
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
+      renderer.domElement.removeEventListener('webglcontextlost', handleWebGLContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleWebGLContextRestored);
+      ktx2Loader.dispose();
       poolSystem.dispose();
       envTexture.dispose();
       for (const tex of [...imperialDamaskBundle.textures, ...palaceSilkBundle.textures]) {
