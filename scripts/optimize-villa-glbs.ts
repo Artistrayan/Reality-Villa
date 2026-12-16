@@ -34,6 +34,8 @@ type Manifest = {
     optimizedBytes: number;
     storedBytes: number;
     savedBytes: number;
+    highDetailStoredBytes: number;
+    totalStorageForAllLodsBytes: number;
     savedPercent: number;
   };
 };
@@ -65,6 +67,7 @@ const failures: Array<{ url: string; reason: string }> = [];
 let sourceBytes = 0;
 let optimizedBytes = 0;
 let storedBytes = 0;
+let highStoredBytes = 0;
 let optimizedAssetCount = 0;
 let lodVariantCount = 0;
 
@@ -179,6 +182,7 @@ async function downloadAndOptimize(url: string): Promise<void> {
           const variant = variants[level];
           optimizedBytes += variant.optimizedBytes;
           storedBytes += variant.storedBytes;
+          if (level === 'high') highStoredBytes += variant.storedBytes;
           if (variant.geometryCompression === 'meshopt' || variant.textureCompression === 'ktx2-basis') optimizedAssetCount++;
           lodVariantCount++;
         }
@@ -262,6 +266,7 @@ async function downloadAndOptimize(url: string): Promise<void> {
       const variant = variants[level];
       optimizedBytes += variant.optimizedBytes;
       storedBytes += variant.storedBytes;
+      if (level === 'high') highStoredBytes += variant.storedBytes;
       if (variant.geometryCompression === 'meshopt' || variant.textureCompression === 'ktx2-basis') optimizedAssetCount++;
       lodVariantCount++;
     }
@@ -278,7 +283,7 @@ for (let index = 0; index < sourceUrls.length; index += concurrency) {
   await Promise.all(sourceUrls.slice(index, index + concurrency).map(downloadAndOptimize));
 }
 
-const savedBytes = sourceBytes - storedBytes;
+const savedBytes = sourceBytes - highStoredBytes;
 const manifest: Manifest = {
   version: 3,
   method: 'meshopt+ktx2-basis+three-level-lod',
@@ -291,6 +296,8 @@ const manifest: Manifest = {
     optimizedBytes,
     storedBytes,
     savedBytes,
+    highDetailStoredBytes: highStoredBytes,
+    totalStorageForAllLodsBytes: storedBytes,
     savedPercent: sourceBytes > 0 ? Number((savedBytes / sourceBytes * 100).toFixed(2)) : 0,
   },
 };
