@@ -299,9 +299,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     scene.fog = new THREE.FogExp2(0xc8d1d2, 0.00022);
 
     const camera = new THREE.PerspectiveCamera(65, container.clientWidth / container.clientHeight, 10, 20000);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      // Mobile GPUs are sensitive to MSAA framebuffer memory.
+      antialias: !touchCapable,
+      powerPreference: 'high-performance',
+    });
+    const mobilePixelRatio = Math.min(window.devicePixelRatio || 1, 1.15);
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(touchCapable ? mobilePixelRatio : Math.min(window.devicePixelRatio, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -311,7 +316,8 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     renderer.domElement.style.display = 'block';
     container.style.touchAction = 'none';
     container.style.overscrollBehavior = 'contain';
-    renderer.shadowMap.enabled = true;
+    // Dynamic shadow maps multiply render-target memory on mobile.
+    renderer.shadowMap.enabled = !touchCapable;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -326,9 +332,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     const sunLight = new THREE.DirectionalLight(0xffe3bd, 2.7);
     sunLight.position.set(2000, 3000, 1500);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 1024;
-    sunLight.shadow.mapSize.height = 1024;
+    sunLight.castShadow = !touchCapable;
+    if (!touchCapable) {
+      sunLight.shadow.mapSize.width = 1024;
+      sunLight.shadow.mapSize.height = 1024;
+    }
     scene.add(sunLight);
 
     const travertineMat = new THREE.MeshStandardMaterial({ color: 0xd8ccc0, roughness: 0.55 });
@@ -531,7 +539,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const streamedFurniture = new Map<string, THREE.Group>();
     const scheduledFurniture = new Set<string>();
     const pendingFurniture: VillaPlacementSpec[] = [];
+    const furnitureSpecByName = new Map<string, VillaPlacementSpec>();
     let furnitureLoadsInFlight = 0;
+    let lastFurnitureStreamingAt = 0;
     const FURNITURE_LOAD_RADIUS = 1050;
     const FURNITURE_VISIBLE_RADIUS = 1320;
     const FURNITURE_UNLOAD_RADIUS = 1900;
@@ -657,7 +667,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         });
     };
 
-    pendingFurniture.push(...buildAllVillaPlacements());
+    const allFurniturePlacements = buildAllVillaPlacements();
+    for (const spec of allFurniturePlacements) furnitureSpecByName.set(spec.name, spec);
+    pendingFurniture.push(...allFurniturePlacements);
 
     const unloadFurniture = (name: string, model: THREE.Group) => {
       const prop = propsRef.current.find((entry) => entry.name === name);
@@ -665,6 +677,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
       streamedFurniture.delete(name);
       scheduledFurniture.delete(name);
+      // Requeue unloaded placements so returning to a region reloads its assets.
+      const placement = furnitureSpecByName.get(name);
+      if (placement && !pendingFurniture.some((entry) => entry.name === name)) {
+        pendingFurniture.push(placement);
+      }
       villaGroup.remove(model);
       if (prop) {
         propsRef.current = propsRef.current.filter((entry) => entry !== prop);
@@ -693,7 +710,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
     };
 
-    const updateFurnitureStreaming = (playerPosition: THREE.Vector3, camera: THREE.PerspectiveCamera) => {
+    const updateFurnitureStreaming = (playerPosition: THREE.Vector3, camera: THREE.PerspectiveCamera, elapsed: number) => {
+      // Visibility and queue work at 4 Hz on touch devices, not every rendered frame.
+      if (elapsed - lastFurnitureStreamingAt < (touchCapable ? 0.25 : 0.12)) return;
+      lastFurnitureStreamingAt = elapsed;
       camera.updateMatrixWorld(true);
       const viewProjection = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       const cameraFrustum = new THREE.Frustum().setFromProjectionMatrix(viewProjection);
@@ -1258,18 +1278,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         }
       }
 
-      villaGroup.traverse((node) => {
-        if (node instanceof THREE.Mesh && node.userData.flickerPhase !== undefined) {
-          const pulse = 0.82 + Math.sin(elapsed * 7 + node.userData.flickerPhase) * 0.18;
-          node.scale.y = pulse;
-        }
-      });
       for (const prop of propsRef.current) {
-        prop.mesh.updateMatrixWorld(true);
-        prop.box.setFromObject(prop.mesh);
-        prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z];
+        // Static transforms and collision bounds do not need per-frame recomputation.
         if (prop.name.includes('Treadmill') && prop.isActivated) {
           prop.mesh.rotation.y = Math.sin(elapsed * 10) * 0.012;
+          prop.mesh.updateMatrixWorld(true);
+          prop.box.setFromObject(prop.mesh);
+          prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z];
         }
       }
       const speed = (st.keys.shift ? 650 : 350) * dt;
@@ -1354,9 +1369,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         Math.cos(st.yaw) * Math.cos(st.pitch) * 500
       ));
       camera.lookAt(lookTarget);
-      updateFurnitureStreaming(st.pos, camera);
+      updateFurnitureStreaming(st.pos, camera, elapsed);
 
-      renderer.render(scene, camera);
+      // Stop submitting GPU work while the page is backgrounded.
+      if (document.visibilityState === 'visible') {
+        renderer.render(scene, camera);
+      }
     };
 
     animate();
@@ -1365,6 +1383,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       if (!container) return;
       camera.aspect = container.clientWidth / container.clientHeight;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(touchCapable
+        ? Math.min(window.devicePixelRatio || 1, 1.15)
+        : Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(container.clientWidth, container.clientHeight);
     };
     window.addEventListener('resize', handleResize);
