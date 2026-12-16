@@ -94,6 +94,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
   const joystickBaseRef = useRef<HTMLDivElement>(null);
   const joystickKnobRef = useRef<HTMLDivElement>(null);
   const joystickPointerRef = useRef<number | null>(null);
+  const cameraJoystickBaseRef = useRef<HTMLDivElement>(null);
+  const cameraJoystickKnobRef = useRef<HTMLDivElement>(null);
+  const cameraJoystickPointerRef = useRef<number | null>(null);
 
   const updateJoystick = useCallback((clientX: number, clientY: number) => {
     const base = joystickBaseRef.current;
@@ -143,6 +146,54 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     resetJoystick();
   }, [resetJoystick]);
 
+  const updateCameraJoystick = useCallback((clientX: number, clientY: number) => {
+    const base = cameraJoystickBaseRef.current;
+    const knob = cameraJoystickKnobRef.current;
+    if (!base || !knob) return;
+    const rect = base.getBoundingClientRect();
+    const radius = Math.min(rect.width, rect.height) * 0.32;
+    const dx = clientX - (rect.left + rect.width / 2);
+    const dy = clientY - (rect.top + rect.height / 2);
+    const length = Math.hypot(dx, dy);
+    const scale = length > radius ? radius / length : 1;
+    const x = dx * scale;
+    const y = dy * scale;
+    stateRef.current.touchLookDir.set(
+      THREE.MathUtils.clamp(x / radius, -1, 1),
+      THREE.MathUtils.clamp(-y / radius, -1, 1)
+    );
+    knob.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }, []);
+
+  const resetCameraJoystick = useCallback(() => {
+    cameraJoystickPointerRef.current = null;
+    stateRef.current.touchLookDir.set(0, 0);
+    if (cameraJoystickKnobRef.current) cameraJoystickKnobRef.current.style.transform = 'translate3d(0, 0, 0)';
+  }, []);
+
+  const handleCameraJoystickPointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (cameraJoystickPointerRef.current !== null) return;
+    cameraJoystickPointerRef.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateCameraJoystick(event.clientX, event.clientY);
+  }, [updateCameraJoystick]);
+
+  const handleCameraJoystickPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (cameraJoystickPointerRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    updateCameraJoystick(event.clientX, event.clientY);
+  }, [updateCameraJoystick]);
+
+  const handleCameraJoystickPointerEnd = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (cameraJoystickPointerRef.current !== event.pointerId) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resetCameraJoystick();
+  }, [resetCameraJoystick]);
+
   const stateRef = useRef({
     pos: new THREE.Vector3(-1200, 0, 90),
     yaw: Math.PI * 0.42,
@@ -151,6 +202,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     isNight: false,
     keys: { w: false, a: false, s: false, d: false, shift: false },
     touchMoveDir: new THREE.Vector2(0, 0),
+    touchLookDir: new THREE.Vector2(0, 0),
   });
 
   const doorsRef = useRef<DoorRuntimeEntry[]>([]);
@@ -534,7 +586,16 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           }
 
           return await new Promise<THREE.Group>((resolve, reject) => {
-            gltfLoader.parse(binary, '', (gltf) => resolve(gltf.scene), reject);
+            gltfLoader.parse(binary, '', (gltf) => {
+              const parsedScene = gltf.scene;
+              parsedScene.updateMatrixWorld(true);
+              const parsedBounds = new THREE.Box3().setFromObject(parsedScene);
+              if (parsedBounds.isEmpty() || parsedBounds.getSize(new THREE.Vector3()).length() < 1) {
+                reject(new Error('Optimized GLB contains no visible 3D geometry.'));
+                return;
+              }
+              resolve(parsedScene);
+            }, reject);
           });
         } catch (error) {
           console.warn('[Reality Villa] Lossless local GLB unavailable; falling back to original asset:', error);
@@ -723,8 +784,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           model.updateMatrixWorld(true);
           const bounds = new THREE.Box3().setFromObject(model);
           if (bounds.isEmpty() || bounds.getSize(new THREE.Vector3()).length() < 1) {
+            // Do not silently mark an empty/broken GLB as loaded. Evict its cached
+            // template so the retry can fetch the original source instead.
+            glbTemplateCache.delete(templateKey);
             releaseFurnitureTemplate(templateKey);
-            return;
+            throw new Error('GLB loaded without usable 3D geometry.');
           }
 
           if (mountType === 'ceiling') {
@@ -1339,58 +1403,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     canvas.addEventListener('pointermove', moveArrangePointer, { passive: false });
     canvas.addEventListener('pointerup', endArrangePointer);
     canvas.addEventListener('pointercancel', endArrangePointer);
-    let lookPointerId: number | null = null;
-    let lookLast = { x: 0, y: 0 };
-
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') return;
-      event.preventDefault();
-      setIsTouchDevice(true);
-      const rect = canvas.getBoundingClientRect();
-      const localX = event.clientX - rect.left;
-      // The visible joystick owns all movement. Touching the right side only rotates the view.
-      if (localX >= rect.width * 0.42 && lookPointerId === null) {
-        lookPointerId = event.pointerId;
-        lookLast = { x: event.clientX, y: event.clientY };
-      } else {
-        return;
-      }
-
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch {
-        // Pointer capture may be unavailable in older embedded browsers.
-      }
-    };
-
-    const handlePointerMoveTouch = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') return;
-      if (event.pointerId !== lookPointerId) return;
-      event.preventDefault();
-
-      if (event.pointerId === lookPointerId) {
-        const dx = event.clientX - lookLast.x;
-        const dy = event.clientY - lookLast.y;
-        lookLast = { x: event.clientX, y: event.clientY };
-        stateRef.current.yaw -= dx * 0.004;
-        stateRef.current.pitch = Math.max(
-          -Math.PI / 2.2,
-          Math.min(Math.PI / 2.2, stateRef.current.pitch - dy * 0.004)
-        );
-      }
-    };
-
-    const releaseTouchPointer = (event: PointerEvent) => {
-      if (event.pointerId === lookPointerId) {
-        lookPointerId = null;
-      }
-    };
-
-    canvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
-    canvas.addEventListener('pointermove', handlePointerMoveTouch, { passive: false });
-    canvas.addEventListener('pointerup', releaseTouchPointer);
-    canvas.addEventListener('pointercancel', releaseTouchPointer);
-    canvas.addEventListener('lostpointercapture', releaseTouchPointer);
+    // Touch camera rotation is handled only by its dedicated overlay joystick.
 
     const checkCollision = (targetPos: THREE.Vector3): boolean => {
       const playerRadius = 35.0;
@@ -1465,6 +1478,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           prop.pos = [prop.mesh.position.x, prop.mesh.position.y, prop.mesh.position.z];
         }
       }
+      // Independent camera-look input; releasing the right joystick stops rotation.
+      if (st.touchLookDir.lengthSq() > 0) {
+        st.yaw -= st.touchLookDir.x * 1.9 * dt;
+        st.pitch = THREE.MathUtils.clamp(st.pitch + st.touchLookDir.y * 1.35 * dt, -Math.PI / 2.2, Math.PI / 2.2);
+      }
+
       const speed = (st.keys.shift ? 650 : 350) * dt;
 
       const forward = new THREE.Vector3(Math.sin(st.yaw), 0, Math.cos(st.yaw));
@@ -1599,11 +1618,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       canvas.removeEventListener('pointermove', moveArrangePointer);
       canvas.removeEventListener('pointerup', endArrangePointer);
       canvas.removeEventListener('pointercancel', endArrangePointer);
-      canvas.removeEventListener('pointerdown', handlePointerDown);
-      canvas.removeEventListener('pointermove', handlePointerMoveTouch);
-      canvas.removeEventListener('pointerup', releaseTouchPointer);
-      canvas.removeEventListener('pointercancel', releaseTouchPointer);
-      canvas.removeEventListener('lostpointercapture', releaseTouchPointer);
+      // Camera joystick owns touch rotation; no canvas-wide look listeners.
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
       renderer.domElement.removeEventListener('webglcontextlost', handleWebGLContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', handleWebGLContextRestored);
@@ -1934,8 +1949,26 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             <div ref={joystickKnobRef} className="w-[54px] h-[54px] rounded-full border border-amber-100/70 bg-gradient-to-br from-amber-300/90 to-amber-700/90 shadow-[0_5px_18px_rgba(0,0,0,.55),inset_0_2px_5px_rgba(255,255,255,.55)] pointer-events-none" />
           </div>
         </div>
-        {!isArrangeMode && <div className="absolute bottom-9 right-5 z-20 md:hidden pointer-events-none">
-          <div className="rounded-full border border-white/20 bg-slate-950/35 px-3 py-2 text-[10px] text-white/75 backdrop-blur-md">Swipe to look</div>
+        {!isArrangeMode && <div className="absolute bottom-7 right-5 z-30 md:hidden select-none" style={{touchAction:'none'}}>
+          <div className="mb-2 mr-1 text-right text-[10px] font-semibold tracking-[0.22em] uppercase text-white/75 drop-shadow">Camera</div>
+          <div
+            ref={cameraJoystickBaseRef}
+            onPointerDown={handleCameraJoystickPointerDown}
+            onPointerMove={handleCameraJoystickPointerMove}
+            onPointerUp={handleCameraJoystickPointerEnd}
+            onPointerCancel={handleCameraJoystickPointerEnd}
+            onLostPointerCapture={handleCameraJoystickPointerEnd}
+            className="relative flex h-[122px] w-[122px] items-center justify-center rounded-full border border-cyan-200/35 bg-slate-950/45 shadow-[inset_0_3px_18px_rgba(0,0,0,.65),0_8px_30px_rgba(0,0,0,.35)] backdrop-blur-md"
+            style={{touchAction:'none'}}
+            aria-label="Camera rotation joystick"
+          >
+            <div className="absolute inset-[16px] rounded-full border border-cyan-100/20" />
+            <div className="absolute top-1.5 text-cyan-100/70 text-[9px]">UP</div>
+            <div className="absolute bottom-1.5 text-cyan-100/70 text-[9px]">DOWN</div>
+            <div className="absolute left-1.5 text-cyan-100/70 text-[9px]">◀</div>
+            <div className="absolute right-1.5 text-cyan-100/70 text-[9px]">▶</div>
+            <div ref={cameraJoystickKnobRef} className="pointer-events-none h-[48px] w-[48px] rounded-full border border-cyan-100/75 bg-gradient-to-br from-cyan-200/95 to-blue-700/95 shadow-[0_5px_18px_rgba(0,0,0,.55),inset_0_2px_5px_rgba(255,255,255,.55)]" />
+          </div>
         </div>}
 
         {!isArrangeMode && <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none z-10">
@@ -1946,11 +1979,11 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           )}
           <div className="bg-slate-900/80 backdrop-blur-md border border-slate-700/80 text-amber-300 px-4 py-2 rounded-xl text-xs font-medium shadow-xl flex items-center gap-2">
             <Footprints className="w-3.5 h-3.5" />
-            <span>{isTouchDevice ? 'Joystick: forward · back · left · right  |  Swipe right side: look  |  USE: interact' : '[E] Interact · WASD Move · Mouse Look · Shift Run · V Camera'}</span>
+            <span>{isTouchDevice ? 'Left joystick: move  |  Right joystick: camera  |  USE: interact' : '[E] Interact · WASD Move · Mouse Look · Shift Run · V Camera'}</span>
           </div>
         </div>}
 
-        {!isArrangeMode && <div className="absolute bottom-6 right-6 md:hidden flex flex-col gap-2 z-10">
+        {!isArrangeMode && <div className="absolute bottom-[165px] right-8 md:hidden flex flex-col gap-2 z-10">
           <button
             type="button"
             onClick={handleInteract}
