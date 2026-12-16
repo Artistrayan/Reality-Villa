@@ -540,11 +540,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
     const scheduledFurniture = new Set<string>();
     const pendingFurniture: VillaPlacementSpec[] = [];
     const furnitureSpecByName = new Map<string, VillaPlacementSpec>();
+    const furnitureRetryAfter = new Map<string, number>();
     let furnitureLoadsInFlight = 0;
     let lastFurnitureStreamingAt = 0;
-    const FURNITURE_LOAD_RADIUS = 1050;
-    const FURNITURE_VISIBLE_RADIUS = 1320;
-    const FURNITURE_UNLOAD_RADIUS = 1900;
+    const FURNITURE_LOAD_RADIUS = touchCapable ? 850 : 1050;
+    const FURNITURE_VISIBLE_RADIUS = touchCapable ? 1150 : 1320;
+    // Keep every asset intersecting the camera frustum, but release off-screen
+    // assets much sooner so adding more rooms does not grow the mobile GPU heap.
+    const FURNITURE_UNLOAD_RADIUS = touchCapable ? 1450 : 1900;
 
     const loadRealFurniture = (spec: VillaPlacementSpec): Promise<void> => {
       const mountType = spec.mountType ?? 'floor';
@@ -664,6 +667,13 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         })
         .catch((err) => {
           console.warn(`[Reality Villa] GLB load failed (${spec.name}):`, err);
+          // A failed request must not remain permanently marked as scheduled.
+          // Retry with backoff instead of either losing the asset or spinning.
+          scheduledFurniture.delete(spec.name);
+          furnitureRetryAfter.set(spec.name, performance.now() + 10000);
+          if (!pendingFurniture.some((entry) => entry.name === spec.name)) {
+            pendingFurniture.push(spec);
+          }
         });
     };
 
@@ -687,7 +697,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         propsRef.current = propsRef.current.filter((entry) => entry !== prop);
         fixtureLightsRef.current = fixtureLightsRef.current.filter((entry) => {
           if (entry.propName !== name) return true;
-          if (entry.light) scene.remove(entry.light);
+          if (entry.light) {
+            scene.remove(entry.light);
+            activePointLightCount = Math.max(0, activePointLightCount - 1);
+          }
           entry.emitters.forEach((material) => material.dispose());
           return false;
         });
@@ -727,11 +740,12 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         model.updateMatrixWorld(true);
         const modelBounds = new THREE.Box3().setFromObject(model);
         const inCameraView = !modelBounds.isEmpty() && cameraFrustum.intersectsBox(modelBounds);
-        if (distance > FURNITURE_UNLOAD_RADIUS && !inCameraView) {
+        const isSelected = selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop;
+        if (!isSelected && !inCameraView && distance > FURNITURE_UNLOAD_RADIUS) {
           unloadFurniture(name, model);
           continue;
         }
-        model.visible = distance <= FURNITURE_VISIBLE_RADIUS || inCameraView || selectedPropRef.current === prop;
+        model.visible = distance <= FURNITURE_VISIBLE_RADIUS || inCameraView || isSelected;
       }
 
       pendingFurniture.sort((a, b) => {
@@ -741,7 +755,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       });
 
       while (furnitureLoadsInFlight < 2 && pendingFurniture.length > 0) {
+        const now = performance.now();
         const eligibleIndex = pendingFurniture.findIndex((spec) => {
+          if (scheduledFurniture.has(spec.name)) return false;
+          if ((furnitureRetryAfter.get(spec.name) ?? 0) > now) return false;
           const distance = Math.hypot(spec.pos[0] - playerPosition.x, spec.pos[2] - playerPosition.z);
           return distance <= FURNITURE_LOAD_RADIUS ||
             placementInView(new THREE.Vector3(spec.pos[0], spec.pos[1] + 100, spec.pos[2]));
