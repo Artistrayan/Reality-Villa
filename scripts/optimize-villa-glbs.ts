@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { buildAllVillaPlacements, VERIFIED_CC0_GLBS } from '../src/components/villa/villaFurnishingsCatalog.ts';
 
@@ -36,6 +36,7 @@ type Manifest = {
     savedBytes: number;
     highDetailStoredBytes: number;
     totalStorageForAllLodsBytes: number;
+    simplifiedLodCount: number;
     savedPercent: number;
   };
 };
@@ -69,6 +70,7 @@ let optimizedBytes = 0;
 let storedBytes = 0;
 let highStoredBytes = 0;
 let optimizedAssetCount = 0;
+let simplifiedLodCount = 0;
 let lodVariantCount = 0;
 
 function readGlbJson(buffer: Buffer): Record<string, any> {
@@ -102,40 +104,59 @@ function inspectGeometry(buffer: Buffer): { triangles: number; vertices: number 
   return { triangles, vertices };
 }
 
-function runTool(args: string[], label: string): { ok: boolean; details: string } {
-  const result = spawnSync('gltf-transform', args, {
-    encoding: 'utf8',
-    timeout: 360_000,
-    maxBuffer: 16 * 1024 * 1024,
+function runTool(args: string[], label: string): Promise<{ ok: boolean; details: string }> {
+  return new Promise((resolve) => {
+    const child = spawn('gltf-transform', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (result: { ok: boolean; details: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      resolve(result);
+    };
+    const timeout = setTimeout(() => {
+      child.kill('SIGTERM');
+      finish({ ok: false, details: `${label}: exceeded the 360-second conversion limit` });
+    }, 360_000);
+    child.stdout?.on('data', (chunk: Buffer) => {
+      if (stdout.length < 1_000_000) stdout += chunk.toString();
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderr.length < 1_000_000) stderr += chunk.toString();
+    });
+    child.on('error', (error) => finish({ ok: false, details: error.message }));
+    child.on('close', (code, signal) => {
+      if (code === 0) finish({ ok: true, details: stdout || label });
+      else finish({ ok: false, details: (stderr || stdout || `${label}: exit ${code ?? signal ?? 'unknown'}`).slice(-4000) });
+    });
   });
-  if (result.error) return { ok: false, details: result.error.message };
-  if (result.status !== 0) {
-    return { ok: false, details: (result.stderr || result.stdout || `${label}: exit code ${result.status}`).slice(-4000) };
-  }
-  return { ok: true, details: result.stdout || label };
 }
 
-function runOptimize(inputPath: string, outputPath: string): { ok: boolean; details: string } {
-  return runTool([
+function runOptimize(
+  inputPath: string,
+  outputPath: string,
+  textureSize: number,
+  simplify: false | { ratio: number; error: number },
+): Promise<{ ok: boolean; details: string }> {
+  const args = [
     'optimize',
     inputPath,
     outputPath,
-    '--simplify', 'false',
+    '--simplify', String(Boolean(simplify)),
     '--compress', 'meshopt',
     '--texture-compress', 'ktx2',
-    '--texture-size', '1024',
-  ], 'optimized');
-}
-
-function runSimplify(inputPath: string, outputPath: string, ratio: number, error: number): { ok: boolean; details: string } {
-  return runTool([
-    'simplify',
-    inputPath,
-    outputPath,
-    '--ratio', String(ratio),
-    '--error', String(error),
-    '--lock-border', 'true',
-  ], `simplified ratio ${ratio}`);
+    '--texture-size', String(textureSize),
+  ];
+  if (simplify) {
+    args.push(
+      '--simplify-ratio', String(simplify.ratio),
+      '--simplify-error', String(simplify.error),
+      '--simplify-lock-border', 'true',
+    );
+  }
+  return runTool(args, `optimized at ${textureSize}px`);
 }
 
 async function storeVariant(
@@ -184,6 +205,7 @@ async function downloadAndOptimize(url: string): Promise<void> {
           storedBytes += variant.storedBytes;
           if (level === 'high') highStoredBytes += variant.storedBytes;
           if (variant.geometryCompression === 'meshopt' || variant.textureCompression === 'ktx2-basis') optimizedAssetCount++;
+          if (level !== 'high' && variant.triangles < variants.high.triangles) simplifiedLodCount++;
           lodVariantCount++;
         }
         return;
@@ -209,13 +231,11 @@ async function downloadAndOptimize(url: string): Promise<void> {
     temporaryDir = await mkdtemp(join(tmpdir(), 'reality-villa-lod-'));
     const inputPath = join(temporaryDir, 'source.glb');
     const highPath = join(temporaryDir, 'high.glb');
-    const mediumSourcePath = join(temporaryDir, 'medium-source.glb');
-    const lowSourcePath = join(temporaryDir, 'low-source.glb');
     const mediumPath = join(temporaryDir, 'medium.glb');
     const lowPath = join(temporaryDir, 'low.glb');
     await writeFile(inputPath, original);
 
-    const highResult = runOptimize(inputPath, highPath);
+    const highResult = await runOptimize(inputPath, highPath, 1024, false);
     if (!highResult.ok) throw new Error(`High-detail optimization failed: ${highResult.details}`);
     const highBuffer = await readFile(highPath);
     const highGeometry = inspectGeometry(highBuffer);
@@ -227,18 +247,12 @@ async function downloadAndOptimize(url: string): Promise<void> {
     };
 
     const simplifyTargets: Array<{ level: 'medium' | 'low'; ratio: number; error: number; minimumReduction: number; sourcePath: string; outputPath: string }> = [
-      { level: 'medium', ratio: 0.45, error: 0.025, minimumReduction: 0.12, sourcePath: mediumSourcePath, outputPath: mediumPath },
-      { level: 'low', ratio: 0.16, error: 0.06, minimumReduction: 0.35, sourcePath: lowSourcePath, outputPath: lowPath },
+      { level: 'medium', ratio: 0.45, error: 0.025, minimumReduction: 0.12, textureSize: 512, outputPath: mediumPath },
+      { level: 'low', ratio: 0.16, error: 0.06, minimumReduction: 0.35, textureSize: 256, outputPath: lowPath },
     ];
 
     for (const target of simplifyTargets) {
-      const simplified = runSimplify(inputPath, target.sourcePath, target.ratio, target.error);
-      if (!simplified.ok) {
-        console.warn(`[Villa LOD] ${target.level} simplification unavailable for ${url}: ${simplified.details}`);
-        variants[target.level] = variants.high;
-        continue;
-      }
-      const optimized = runOptimize(target.sourcePath, target.outputPath);
+      const optimized = await runOptimize(inputPath, target.outputPath, target.textureSize, { ratio: target.ratio, error: target.error });
       if (!optimized.ok) {
         console.warn(`[Villa LOD] ${target.level} optimization unavailable for ${url}: ${optimized.details}`);
         variants[target.level] = variants.high;
@@ -255,6 +269,7 @@ async function downloadAndOptimize(url: string): Promise<void> {
         continue;
       }
       variants[target.level] = await storeVariant(url, target.level, original, candidate, geometry);
+      simplifiedLodCount++;
     }
 
     assets[url] = {
@@ -298,6 +313,7 @@ const manifest: Manifest = {
     savedBytes,
     highDetailStoredBytes: highStoredBytes,
     totalStorageForAllLodsBytes: storedBytes,
+    simplifiedLodCount,
     savedPercent: sourceBytes > 0 ? Number((savedBytes / sourceBytes * 100).toFixed(2)) : 0,
   },
 };
@@ -309,8 +325,8 @@ await writeFile(reportPath, JSON.stringify({
   failedAssets: failures,
   lodPolicy: {
     high: 'Full geometry detail; no lossy simplification.',
-    medium: '45% target vertex ratio, accepted only when triangle count drops at least 12%.',
-    low: '16% target vertex ratio, accepted only when triangle count drops at least 35%.',
+    medium: '45% target vertex ratio, 512px maximum texture edge, accepted only when triangle count drops at least 12%.',
+    low: '16% target vertex ratio, 256px maximum texture edge, accepted only when triangle count drops at least 35%.',
     runtime: 'Only one LOD variant per shared asset template is resident for a given instance tier; variants are swapped as distance changes.',
   },
   note: 'KTX2/Basis reduces texture residency; Meshopt compresses geometry data. GZIP only reduces transfer size.',
@@ -326,7 +342,7 @@ for (const filename of await readdir(outputDir)) {
 }
 
 console.log(`[Villa LOD] ${manifest.summary.assetCount}/${sourceUrls.length} source assets available locally`);
-console.log(`[Villa LOD] ${lodVariantCount} LOD records; ${optimizedAssetCount} records use Meshopt and/or KTX2`);
+console.log(`[Villa LOD] ${lodVariantCount} LOD records; ${simplifiedLodCount} genuinely simplified variants; ${optimizedAssetCount} records use Meshopt and/or KTX2`);
 console.log(`[Villa LOD] ${sourceBytes} source bytes -> ${optimizedBytes} optimized bytes -> ${storedBytes} stored bytes`);
 console.log(`[Villa LOD] Transfer reduction: ${savedBytes} bytes (${manifest.summary.savedPercent}%)`);
 if (failures.length) {
