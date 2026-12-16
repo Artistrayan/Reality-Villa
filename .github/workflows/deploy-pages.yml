@@ -30,22 +30,36 @@ jobs:
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install pinned glTF optimization toolchain
+        run: npm install --global @gltf-transform/cli@4.5.1
+
+      - name: Publish Three.js Basis Universal transcoder assets
+        run: |
+          set -euo pipefail
+          mkdir -p public/basis
+          test -s node_modules/three/examples/jsm/libs/basis/basis_transcoder.js
+          test -s node_modules/three/examples/jsm/libs/basis/basis_transcoder.wasm
+          cp node_modules/three/examples/jsm/libs/basis/basis_transcoder.js public/basis/
+          cp node_modules/three/examples/jsm/libs/basis/basis_transcoder.wasm public/basis/
+
       - name: TypeScript check
         run: bun run lint
 
       - name: Run Core and application tests
         run: bun run test
 
-      - name: Restore losslessly compressed villa GLB cache
+      - name: Restore GPU-optimized villa GLB cache
         uses: actions/cache@v4
         with:
           path: public/optimized-glbs
-          key: villa-glb-gzip-${{ hashFiles('src/components/villa/villaFurnishingsCatalog.ts', 'scripts/optimize-villa-glbs.ts') }}
-          restore-keys: |
-            villa-glb-gzip-
+          key: villa-glb-gpu-v2-${{ hashFiles('src/components/villa/villaFurnishingsCatalog.ts', 'scripts/optimize-villa-glbs.ts') }}
 
-      - name: Download and losslessly compress villa GLB assets
-        run: bun scripts/optimize-villa-glbs.ts
+      - name: Optimize villa GLB geometry and textures
+        run: |
+          set -euo pipefail
+          gltf-transform --version
+          bun scripts/optimize-villa-glbs.ts
+          node -e "const r=require('./public/optimized-glbs/optimization-report.json'); if (!r.optimizedAssetCount) { console.error('No GLB was optimized with Meshopt or KTX2'); process.exit(1); } console.log('GPU-optimized assets:', r.optimizedAssetCount, '/', r.assetCount);"
 
       - name: Build static Web Client for GitHub Pages subpath
         env:
