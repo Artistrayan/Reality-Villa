@@ -553,10 +553,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         cached = loadGlbFromOptimizedAsset(url, lod);
         glbTemplateCache.set(key, cached);
       }
-      return cached.then((tpl) => {
-        const clone = tpl.clone(true);
-        if (trackUse) furnitureTemplateUseCount.set(key, (furnitureTemplateUseCount.get(key) ?? 0) + 1);
-        return clone;
+      if (trackUse) furnitureTemplateUseCount.set(key, (furnitureTemplateUseCount.get(key) ?? 0) + 1);
+      return cached.then((tpl) => tpl.clone(true)).catch((error) => {
+        if (trackUse) releaseFurnitureTemplate(key);
+        throw error;
       });
     };
 
