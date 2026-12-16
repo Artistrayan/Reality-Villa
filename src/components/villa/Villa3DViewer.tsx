@@ -553,7 +553,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         cached = loadGlbFromOptimizedAsset(url, lod);
         glbTemplateCache.set(key, cached);
       }
-      return cached.then((tpl) => tpl.clone(true));
+      return cached.then((tpl) => {
+        furnitureTemplateUseCount.set(key, (furnitureTemplateUseCount.get(key) ?? 0) + 1);
+        return tpl.clone(true);
+      });
     };
 
     const releaseFurnitureTemplate = (key: string) => {
@@ -604,8 +607,14 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       furnitureLodSwitchInFlight.add(name);
       const nextTemplateKey = getFurnitureTemplateKey(spec.url, targetLod);
       void loadGlbClone(spec.url, targetLod).then((replacement) => {
-        if (streamedFurniture.get(name) !== root) return;
-        if (targetLod !== 'high' && (selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop)) return;
+        if (streamedFurniture.get(name) !== root) {
+          releaseFurnitureTemplate(nextTemplateKey);
+          return;
+        }
+        if (targetLod !== 'high' && (selectedPropRef.current === prop || editSnapshotRef.current?.prop === prop)) {
+          releaseFurnitureTemplate(nextTemplateKey);
+          return;
+        }
 
         replacement.position.set(0, 0, 0);
         replacement.rotation.set(0, 0, 0);
@@ -643,7 +652,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         for (const entry of fixtureLightsRef.current) {
           if (entry.propName === name) entry.emitters = emitters;
         }
-        furnitureTemplateUseCount.set(nextTemplateKey, (furnitureTemplateUseCount.get(nextTemplateKey) ?? 0) + 1);
         furnitureTemplateKeyByName.set(name, nextTemplateKey);
         furnitureLodByName.set(name, targetLod);
         oldInstanceMaterials.forEach((material) => material.dispose());
@@ -713,7 +721,10 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
           model.updateMatrixWorld(true);
           const bounds = new THREE.Box3().setFromObject(model);
-          if (bounds.isEmpty() || bounds.getSize(new THREE.Vector3()).length() < 1) return;
+          if (bounds.isEmpty() || bounds.getSize(new THREE.Vector3()).length() < 1) {
+            releaseFurnitureTemplate(templateKey);
+            return;
+          }
 
           if (mountType === 'ceiling') {
             const ceilingY = spec.targetY ?? spec.pos[1];
@@ -763,7 +774,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           furnitureAssetUrlByName.set(spec.name, spec.url);
           furnitureTemplateKeyByName.set(spec.name, templateKey);
           furnitureLodByName.set(spec.name, initialLod);
-          furnitureTemplateUseCount.set(templateKey, (furnitureTemplateUseCount.get(templateKey) ?? 0) + 1);
           furnitureInstanceMaterialsByName.set(spec.name, instanceMaterials);
           model.visible = stateRef.current.pos.distanceTo(new THREE.Vector3(spec.pos[0], stateRef.current.pos.y, spec.pos[2])) <= FURNITURE_VISIBLE_RADIUS;
           const worldBounds = new THREE.Box3().setFromObject(model);
