@@ -246,7 +246,7 @@ async function downloadAndOptimize(url: string): Promise<void> {
       low: {} as LodVariant,
     };
 
-    const simplifyTargets: Array<{ level: 'medium' | 'low'; ratio: number; error: number; minimumReduction: number; sourcePath: string; outputPath: string }> = [
+    const simplifyTargets: Array<{ level: 'medium' | 'low'; ratio: number; error: number; minimumReduction: number; textureSize: number; outputPath: string }> = [
       { level: 'medium', ratio: 0.45, error: 0.025, minimumReduction: 0.12, textureSize: 512, outputPath: mediumPath },
       { level: 'low', ratio: 0.16, error: 0.06, minimumReduction: 0.35, textureSize: 256, outputPath: lowPath },
     ];
