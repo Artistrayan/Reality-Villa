@@ -546,7 +546,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
 
     const getFurnitureTemplateKey = (url: string, lod: FurnitureLod) => `${url}::${lod}`;
 
-    const loadGlbClone = (url: string, lod: FurnitureLod): Promise<THREE.Group> => {
+    const loadGlbClone = (url: string, lod: FurnitureLod, trackUse = true): Promise<THREE.Group> => {
       const key = getFurnitureTemplateKey(url, lod);
       let cached = glbTemplateCache.get(key);
       if (!cached) {
@@ -554,8 +554,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
         glbTemplateCache.set(key, cached);
       }
       return cached.then((tpl) => {
-        furnitureTemplateUseCount.set(key, (furnitureTemplateUseCount.get(key) ?? 0) + 1);
-        return tpl.clone(true);
+        const clone = tpl.clone(true);
+        if (trackUse) furnitureTemplateUseCount.set(key, (furnitureTemplateUseCount.get(key) ?? 0) + 1);
+        return clone;
       });
     };
 
@@ -964,7 +965,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       };
       doorsRef.current.push(entry);
 
-      loadGlbClone(doorUrl)
+      loadGlbClone(doorUrl, 'high', false)
         .then((doorModel) => {
           doorModel.updateMatrixWorld(true);
           const rawBox = new THREE.Box3().setFromObject(doorModel);
