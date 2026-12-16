@@ -616,6 +616,9 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
       }
       if (trackUse) furnitureTemplateUseCount.set(key, (furnitureTemplateUseCount.get(key) ?? 0) + 1);
       return cached.then((tpl) => tpl.clone(true)).catch((error) => {
+        // A rejected promise must never remain in the shared GLB cache. Otherwise
+        // every later retry reuses the same rejection and the asset stays absent.
+        if (glbTemplateCache.get(key) === cached) glbTemplateCache.delete(key);
         if (trackUse) releaseFurnitureTemplate(key);
         throw error;
       });
