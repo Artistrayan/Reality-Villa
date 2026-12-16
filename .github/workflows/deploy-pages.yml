@@ -33,6 +33,14 @@ jobs:
       - name: Install pinned glTF optimization toolchain
         run: npm install --global @gltf-transform/cli@4.5.1
 
+      - name: Install Khronos KTX-Software encoder
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 https://github.com/KhronosGroup/KTX-Software/releases/download/v4.4.2/KTX-Software-4.4.2-Linux-x86_64.deb --output /tmp/ktx-software.deb
+          sudo apt-get update
+          sudo apt-get install --yes /tmp/ktx-software.deb
+          ktx --version
+
       - name: Publish Three.js Basis Universal transcoder assets
         run: |
           set -euo pipefail
