@@ -525,7 +525,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           if (!response.ok) throw new Error(`Optimized GLB request failed: HTTP ${response.status}`);
           let binary = await response.arrayBuffer();
 
-          if (asset.compression === 'gzip') {
+          if (selectedAsset.compression === 'gzip') {
             if (typeof DecompressionStream === 'undefined') {
               throw new Error('This browser does not support native gzip decompression.');
             }
@@ -691,15 +691,22 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           model.rotation.y = spec.rotY;
 
           const emitters: THREE.MeshStandardMaterial[] = [];
+          const instanceMaterials: THREE.Material[] = [];
           const needsUniqueMat = Boolean(spec.lightIntensity || spec.category === 'Television');
           model.traverse((node) => {
             if (node instanceof THREE.Mesh) {
               node.castShadow = mountType === 'floor';
               node.receiveShadow = true;
               node.frustumCulled = true;
-              if (needsUniqueMat && node.material instanceof THREE.MeshStandardMaterial) {
-                node.material = node.material.clone();
-                emitters.push(node.material);
+              if (needsUniqueMat) {
+                const sourceMaterials = Array.isArray(node.material) ? node.material : [node.material];
+                const clonedMaterials = sourceMaterials.map((material) => {
+                  const cloned = material.clone();
+                  instanceMaterials.push(cloned);
+                  if (cloned instanceof THREE.MeshStandardMaterial) emitters.push(cloned);
+                  return cloned;
+                });
+                node.material = Array.isArray(node.material) ? clonedMaterials : clonedMaterials[0];
               }
             }
           });
@@ -757,6 +764,7 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
           furnitureTemplateKeyByName.set(spec.name, templateKey);
           furnitureLodByName.set(spec.name, initialLod);
           furnitureTemplateUseCount.set(templateKey, (furnitureTemplateUseCount.get(templateKey) ?? 0) + 1);
+          furnitureInstanceMaterialsByName.set(spec.name, instanceMaterials);
           model.visible = stateRef.current.pos.distanceTo(new THREE.Vector3(spec.pos[0], stateRef.current.pos.y, spec.pos[2])) <= FURNITURE_VISIBLE_RADIUS;
           const worldBounds = new THREE.Box3().setFromObject(model);
 
@@ -832,7 +840,6 @@ export function Villa3DViewer({ onClose }: Villa3DViewerProps) {
             scene.remove(entry.light);
             activePointLightCount = Math.max(0, activePointLightCount - 1);
           }
-          entry.emitters.forEach((material) => material.dispose());
           return false;
         });
       }
